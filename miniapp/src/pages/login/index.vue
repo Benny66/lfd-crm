@@ -8,7 +8,7 @@
         @error="appStore.markLogoFailed()"
       />
       <view v-else class="brand-logo-text">{{ (appStore.systemName || 'B').charAt(0) }}</view>
-      <text class="brand-name">{{ appStore.systemName || 'Base Admin' }}</text>
+      <text class="brand-name">{{ appStore.systemName || 'LFD CRM' }}</text>
     </view>
 
     <view class="login-action">

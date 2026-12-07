@@ -16,7 +16,7 @@ func GetSystemInfo(c *gin.Context) {
 		name = app.Subtitle
 	}
 	if name == "" {
-		name = "Base Admin"
+		name = "LFD CRM"
 	}
 
 	// logo/favicon：文件名拼成静态路径；favicon 缺省回退 logo
@@ -25,11 +25,17 @@ func GetSystemInfo(c *gin.Context) {
 	if favicon == "" {
 		favicon = logo
 	}
+	// logo_mark：方形标志，供折叠态侧边栏与小尺寸方形槽位使用；缺省回退 logo
+	logoMark := staticURL(app.LogoMark)
+	if logoMark == "" {
+		logoMark = logo
+	}
 
 	utils.Success(c, gin.H{
 		"name":            name,
 		"subtitle":        app.Subtitle,
 		"logo":            logo,
+		"logo_mark":       logoMark,
 		"favicon":         favicon,
 		"footer":          app.Footer,
 		"login_bg":        staticURL(app.LoginBg),

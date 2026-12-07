@@ -18,6 +18,11 @@ request.interceptors.request.use(
     if (token) {
       config.headers['Authorization'] = `Bearer ${token}`
     }
+    // FormData 上传（文件导入）：必须移除默认的 application/json，
+    // 否则浏览器不会生成 multipart/form-data; boundary，服务端解析不到文件
+    if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+      delete config.headers['Content-Type']
+    }
     return config
   },
   (error) => {

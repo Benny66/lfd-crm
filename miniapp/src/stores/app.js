@@ -14,6 +14,8 @@ export const useAppStore = defineStore('app', {
   state: () => ({
     systemName: uni.getStorageSync('systemName') || '',
     logo: uni.getStorageSync('logo') || '',
+    // 方形标志（navbar / 小尺寸方形槽位用）；为空时回退 logo
+    logoMark: uni.getStorageSync('logoMark') || '',
     token: uni.getStorageSync('token') || '',
     userInfo: uni.getStorageSync('userInfo') ? JSON.parse(uni.getStorageSync('userInfo')) : null,
     permissions: uni.getStorageSync('permissions') ? JSON.parse(uni.getStorageSync('permissions')) : [],
@@ -25,6 +27,8 @@ export const useAppStore = defineStore('app', {
     isAdmin: (state) => !!state.userInfo?.is_admin,
     // logo 展示点共用判断，失败后回退文字
     logoAvailable: (state) => !!state.logo && !state.logoFailed,
+    // 方形标志可用性：未配置时回退横向 logo
+    logoMarkAvailable: (state) => !!(state.logoMark || state.logo) && !state.logoFailed,
   },
   actions: {
     setToken(token) {
@@ -47,6 +51,10 @@ export const useAppStore = defineStore('app', {
       this.logo = logo
       uni.setStorageSync('logo', logo)
     },
+    setLogoMark(logoMark) {
+      this.logoMark = logoMark
+      uni.setStorageSync('logoMark', logoMark)
+    },
     markLogoFailed() {
       this.logoFailed = true
     },
@@ -58,9 +66,10 @@ export const useAppStore = defineStore('app', {
           // miniapp 实际只使用 name（→ systemName）与 logo；favicon / login_bg 等
           // 字段对 miniapp 端「忽略不报错」（小程序无浏览器标签概念）。
           // eslint-disable-next-line no-unused-vars
-          const { name, subtitle, logo, favicon, footer, login_bg, login_bg_mobile } = res.data
-          this.setSystemName(name || 'Base Admin')
+          const { name, subtitle, logo, logo_mark, favicon, footer, login_bg, login_bg_mobile } = res.data
+          this.setSystemName(name || 'LFD CRM')
           this.setLogo(logo || '')
+          this.setLogoMark(logo_mark || '')
         }
       } catch (e) {
         // 静默失败，使用默认值

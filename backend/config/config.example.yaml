@@ -1,14 +1,15 @@
-# Base Backend 配置示例
+# LFD CRM 配置示例
 # 复制本文件为 config.yaml 并按需修改；未配置的字段使用代码内默认值。
 
 app:
-  name: ""            # 系统名称（留空使用代码默认值）
-  subtitle: ""
-  footer: ""          # 页脚文字（前端 Layout 底部显示，留空不显示）
-  logo: "logo.png"    # 品牌 logo 文件名（放 backend/static/）
-  favicon: ""         # 浏览器标签图标文件名（放 backend/static/，留空回退 logo）
-  login_bg: ""        # 桌面端登录页背景图文件名（放 backend/static/，留空回退渐变）
-  login_bg_mobile: "" # 移动端登录页背景图文件名（留空回退 login_bg，再空则回退渐变）
+  name: "LFD CRM"  # 系统名称（留空使用代码默认值）
+  subtitle: "美发门店会员与储值管理"
+  footer: "© LFD CRM · 美发门店会员管理"  # 页脚文字（前端 Layout 底部显示，留空不显示）
+  logo: "logo-lfd-lockup.png"  # 品牌 logo 文件名（放 backend/static/，横向字标：登录页 / 展开态侧边栏）
+  logo_mark: "logo-lfd-mark.png"  # 方形标志文件名（放 backend/static/，折叠态侧边栏与小尺寸方形槽位用，留空回退 logo）
+  favicon: "logo-lfd-mark.png"  # 浏览器标签图标文件名（放 backend/static/，留空回退 logo）
+  login_bg: ""  # 桌面端登录页背景图文件名（放 backend/static/，留空回退渐变）
+  login_bg_mobile: ""  # 移动端登录页背景图文件名（留空回退 login_bg，再空则回退渐变）
                       # 建议尺寸：桌面左栏约 1:1（≥1000×1000），移动端约 1:2（≥750×1600）
 
 server:

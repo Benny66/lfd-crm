@@ -43,6 +43,8 @@ export const useAppStore = defineStore('app', {
     systemName: localStorage.getItem('systemName') || '',
     subtitle: localStorage.getItem('subtitle') || '',
     logo: localStorage.getItem('logo') || '',
+    // 方形标志（小尺寸方形槽位用）；为空时回退 logo
+    logoMark: localStorage.getItem('logoMark') || '',
     footer: localStorage.getItem('footer') || '',
     loginBg: localStorage.getItem('loginBg') || '',
     loginBgMobile: localStorage.getItem('loginBgMobile') || '',
@@ -53,8 +55,16 @@ export const useAppStore = defineStore('app', {
     isLoggedIn: (state) => !!state.userInfo && !!localStorage.getItem('token'),
     // 所有 logo 展示点共用同一个判断，避免每个组件各存一份失败状态
     logoAvailable: (state) => !!state.logo && !state.logoFailed,
+    // 方形标志可用性：未配置时回退横向 logo
+    logoMarkAvailable: (state) => !!(state.logoMark || state.logo) && !state.logoFailed,
+    // 与前端（frontend/src/stores/app.js）同名的按钮级权限判断：店主直通，其余看权限码
+    isAdmin: (state) => !!state.userInfo?.is_admin,
   },
   actions: {
+    hasPermission(code) {
+      if (this.isAdmin) return true
+      return this.permissions.includes(code)
+    },
     setUserInfo(userInfo) {
       this.userInfo = userInfo
       localStorage.setItem('userInfo', JSON.stringify(userInfo))
@@ -74,6 +84,10 @@ export const useAppStore = defineStore('app', {
     setLogo(logo) {
       this.logo = logo
       localStorage.setItem('logo', logo)
+    },
+    setLogoMark(logoMark) {
+      this.logoMark = logoMark
+      localStorage.setItem('logoMark', logoMark)
     },
     setFooter(footer) {
       this.footer = footer
@@ -131,10 +145,11 @@ export const useAppStore = defineStore('app', {
       try {
         const res = await getSystemInfo()
         if (res.code === 200 && res.data) {
-          const { name, subtitle, logo, favicon, footer, login_bg, login_bg_mobile } = res.data
-          this.setSystemName(name || 'Base Admin')
+          const { name, subtitle, logo, logo_mark, favicon, footer, login_bg, login_bg_mobile } = res.data
+          this.setSystemName(name || 'LFD CRM')
           this.setSubtitle(subtitle || '')
           this.setLogo(logo || '')
+          this.setLogoMark(logo_mark || '')
           this.setFooter(footer || '')
           this.setLoginBg(login_bg || '')
           this.setLoginBgMobile(login_bg_mobile || '')

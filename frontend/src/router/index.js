@@ -60,6 +60,119 @@ const routes = [
           },
         ],
       },
+      // 理发店业务：按功能域分为五个分组（openspec/changes/barber-menu-regroup）
+      // 分组容器只承担菜单归类，叶子的 path 写成绝对路径，保证 /barber/xxx 寻址与权限码零变更。
+      // 新增理发店页面时按功能域归入下面某个分组，不得再建「理发店」大分组（护栏限制单组 ≤6 叶子）。
+      //
+      // 老入口 /barber 的重定向别名：不是菜单项（Layout 只渲染有 children 的分组），
+      // meta.standalone 仅用于豁免「叶子禁止裸挂顶层」的护栏。
+      {
+        path: 'barber',
+        redirect: '/barber/member',
+        meta: { title: '理发店', icon: 'Scissor', standalone: true },
+      },
+      {
+        path: 'barber/customer',
+        meta: { title: '客户', icon: 'UserFilled' },
+        redirect: '/barber/member',
+        children: [
+          {
+            path: '/barber/member',
+            name: 'BarberMember',
+            component: () => import('@/views/barber/member/index.vue'),
+            meta: { title: '客户档案', icon: 'User', permission: 'members:view' },
+          },
+          {
+            // 详情页是成员列表的下钻页，不进菜单（Layout 按 meta.hidden 过滤）
+            path: '/barber/member/:id',
+            name: 'BarberMemberDetail',
+            component: () => import('@/views/barber/member/detail.vue'),
+            meta: { title: '成员详情', icon: 'Document', permission: 'members:view', hidden: true },
+          },
+        ],
+      },
+      {
+        path: 'barber/trade',
+        meta: { title: '交易', icon: 'Money' },
+        redirect: '/barber/order',
+        children: [
+          {
+            path: '/barber/order',
+            name: 'BarberOrder',
+            component: () => import('@/views/barber/order/index.vue'),
+            meta: { title: '订单', icon: 'List', permission: 'orders:view' },
+          },
+          {
+            path: '/barber/stored-value',
+            name: 'BarberStoredValue',
+            component: () => import('@/views/barber/stored-value/index.vue'),
+            meta: { title: '储值与次卡充值', icon: 'Wallet', permission: 'recharges:view' },
+          },
+          {
+            path: '/barber/card',
+            name: 'BarberCard',
+            component: () => import('@/views/barber/card/index.vue'),
+            meta: { title: '次卡', icon: 'Ticket', permission: 'cards:view' },
+          },
+          {
+            path: '/barber/points',
+            name: 'BarberPoints',
+            component: () => import('@/views/barber/points/index.vue'),
+            meta: { title: '积分', icon: 'Star', permission: 'points_ledgers:view' },
+          },
+        ],
+      },
+      {
+        path: 'barber/service',
+        meta: { title: '服务', icon: 'Scissor' },
+        redirect: '/barber/service-item',
+        children: [
+          {
+            path: '/barber/haircut',
+            name: 'BarberHaircut',
+            component: () => import('@/views/barber/haircut/index.vue'),
+            meta: { title: '理发记录', icon: 'Camera', permission: 'haircut_records:view' },
+          },
+          {
+            path: '/barber/service-item',
+            name: 'BarberServiceItem',
+            component: () => import('@/views/barber/service-item/index.vue'),
+            meta: { title: '服务项目', icon: 'Goods', permission: 'service_items:view' },
+          },
+        ],
+      },
+      {
+        path: 'barber/data',
+        meta: { title: '数据', icon: 'DataAnalysis' },
+        redirect: '/barber/import',
+        children: [
+          {
+            path: '/barber/import',
+            name: 'BarberImport',
+            component: () => import('@/views/barber/import/index.vue'),
+            meta: { title: '存量导入', icon: 'Upload', permission: 'import_batches:view' },
+          },
+          {
+            path: '/barber/report',
+            name: 'BarberReport',
+            component: () => import('@/views/barber/report/index.vue'),
+            meta: { title: '统计报表', icon: 'TrendCharts', permission: 'reports:view' },
+          },
+        ],
+      },
+      {
+        path: 'barber/settings',
+        meta: { title: '设置', icon: 'Setting' },
+        redirect: '/barber/store-config',
+        children: [
+          {
+            path: '/barber/store-config',
+            name: 'BarberStoreConfig',
+            component: () => import('@/views/barber/store-config/index.vue'),
+            meta: { title: '门店配置', icon: 'Setting', permission: 'store_config:view' },
+          },
+        ],
+      },
       // 【gen:route】
     ],
   },
@@ -84,9 +197,9 @@ const router = createRouter({
 
 // 路由守卫
 router.beforeEach((to, from, next) => {
-  // 系统名称优先取后端配置，路由守卫早于 store 初始化时用安全兜底
+  // 系统名称优先取后端配置，路由守卫早于 store 初始化时用产品名兜底
   const appStore = useAppStore()
-  const systemName = appStore.systemName || '管理系统'
+  const systemName = appStore.systemName || 'LFD CRM'
   document.title = (to.meta.title ? to.meta.title + ' - ' : '') + systemName
   const token = localStorage.getItem('token')
 

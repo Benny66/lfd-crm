@@ -10,13 +10,15 @@
         ></div>
         <div v-if="bgLoaded" class="brand-scrim"></div>
         <div class="brand-content">
-          <img
-            v-if="appStore.logoAvailable"
-            :src="appStore.logo"
-            class="brand-logo"
-            alt="logo"
-            @error="appStore.markLogoFailed()"
-          />
+          <!-- 左栏是深色渐变底，深藏青字标直接放会「隐身」，故套一层白色 chip -->
+          <span v-if="appStore.logoAvailable" class="brand-logo-chip">
+            <img
+              :src="appStore.logo"
+              class="brand-logo"
+              alt="logo"
+              @error="appStore.markLogoFailed()"
+            />
+          </span>
           <div v-else class="brand-logo-text">{{ (systemName || 'B').charAt(0) }}</div>
           <h1 class="brand-name">{{ systemName }}</h1>
           <p v-if="subtitle" class="brand-subtitle">{{ subtitle }}</p>
@@ -97,7 +99,7 @@ const appStore = useAppStore()
 // 生产构建时把 import.meta.env.DEV 替换为 false 后常量折叠掉整段，避免明文进入
 // dist 产物被安全扫描命中（仅靠 v-if 挡渲染是不够的，字符串仍会留在 bundle 里）。
 const devTip = import.meta.env.DEV ? '默认账号：admin / admin123' : ''
-const systemName = computed(() => appStore.systemName || 'Base Admin')
+const systemName = computed(() => appStore.systemName || 'LFD CRM')
 const subtitle = computed(() => appStore.subtitle)
 
 const formRef = ref(null)
@@ -240,12 +242,24 @@ onMounted(() => {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 
-.brand-logo {
-  height: 56px;
-  width: auto;
-  max-width: 220px;
-  object-fit: contain;
+/* 白色 chip：为深藏青字标在深色渐变底上提供对比底 */
+.brand-logo-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 18px;
   margin-bottom: 20px;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  max-width: 280px;
+}
+.brand-logo {
+  height: 52px;
+  width: auto;
+  max-width: 244px;
+  object-fit: contain;
+  display: block;
 }
 .brand-logo-text {
   width: 56px;
@@ -335,9 +349,14 @@ onMounted(() => {
     min-height: 180px;
     padding: 24px;
   }
-  .brand-logo {
-    height: 44px;
+  .brand-logo-chip {
+    padding: 6px 12px;
     margin-bottom: 12px;
+    border-radius: 10px;
+  }
+  .brand-logo {
+    height: 32px;
+    max-width: 176px;
   }
   .brand-logo-text {
     width: 44px;

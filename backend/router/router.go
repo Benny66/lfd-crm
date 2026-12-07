@@ -116,6 +116,168 @@ func SetupRouter(r *gin.Engine) {
 		dictGroup.GET("/code/:code", middleware.PermissionRequired("dict:view"), controllers.GetDictItemsByCode)
 	}
 
+	// ==================== 理发店业务模块（openspec/changes/barber-core）====================
+	// 账户与成员：客户档案无「归属员工」维度，且查档是产品核心价值（发型师必须能查
+	// 客户偏好与上次发型），故在 internal/guard 的 dataScopeExemptResources 显式豁免
+	// 行级数据范围。理由见 design 第四节。
+	accountGroup := protected.Group("/accounts")
+	{
+		// 静态段 /check-phone 必须先于 /:id 注册，否则会被参数路由吃掉
+		accountGroup.GET("/check-phone", middleware.PermissionRequired("accounts:view"), controllers.CheckBarberPhone)
+		accountGroup.GET("/:id", middleware.PermissionRequired("accounts:view"), controllers.GetBarberAccount)
+		// 查看完整手机号：独立权限码 + 写审计日志（PRD 3.11）
+		accountGroup.GET("/:id/phone", middleware.PermissionRequired("members:phone:view"), controllers.GetBarberAccountPhone)
+		accountGroup.POST("", middleware.PermissionRequired("accounts:create"), controllers.CreateBarberAccount)
+	}
+
+	memberGroup := protected.Group("/members")
+	{
+		memberGroup.GET("", middleware.PermissionRequired("members:view"), controllers.GetBarberMemberList)
+		memberGroup.GET("/:id", middleware.PermissionRequired("members:view"), controllers.GetBarberMember)
+		memberGroup.POST("", middleware.PermissionRequired("members:create"), controllers.CreateBarberMember)
+		memberGroup.PUT("/:id", middleware.PermissionRequired("members:edit"), controllers.UpdateBarberMember)
+		memberGroup.PUT("/:id/preference", middleware.PermissionRequired("members:edit"), controllers.SaveBarberPreference)
+		memberGroup.POST("/:id/consents", middleware.PermissionRequired("members:edit"), controllers.CreateBarberConsent)
+	}
+
+	// 业务审计日志：审计数据由权限码控制可见性，不做行级隔离（与基座 logs 同理）。
+	auditGroup := protected.Group("/barber_audit_logs")
+	{
+		auditGroup.GET("", middleware.PermissionRequired("logs:view"), controllers.GetBarberAuditLogList)
+	}
+
+	// 服务项目与门店配置：全局配置数据，无归属员工/部门维度，收窄只会让开单下拉框
+	// 消失，属功能回归而非隔离。故在 dataScopeExemptResources 显式豁免。
+	serviceItemGroup := protected.Group("/service_items")
+	{
+		serviceItemGroup.GET("", middleware.PermissionRequired("service_items:view"), controllers.GetBarberServiceItemList)
+		serviceItemGroup.GET("/:id", middleware.PermissionRequired("service_items:view"), controllers.GetBarberServiceItem)
+		serviceItemGroup.POST("", middleware.PermissionRequired("service_items:create"), controllers.CreateBarberServiceItem)
+		serviceItemGroup.PUT("/:id", middleware.PermissionRequired("service_items:edit"), controllers.UpdateBarberServiceItem)
+		serviceItemGroup.DELETE("/:id", middleware.PermissionRequired("service_items:delete"), controllers.DeleteBarberServiceItem)
+	}
+
+	storeConfigGroup := protected.Group("/store_config")
+	{
+		storeConfigGroup.GET("", middleware.PermissionRequired("store_config:view"), controllers.GetBarberStoreConfig)
+		storeConfigGroup.PUT("", middleware.PermissionRequired("store_config:edit"), controllers.UpdateBarberStoreConfig)
+	}
+
+	// 积分规则属「规则配置」，与门店配置同权限（PRD 3.11：规则与权限配置仅店主）。
+	pointsRuleGroup := protected.Group("/points_rules")
+	{
+		pointsRuleGroup.GET("", middleware.PermissionRequired("store_config:view"), controllers.GetBarberPointsRuleList)
+		pointsRuleGroup.PUT("/:id", middleware.PermissionRequired("store_config:edit"), controllers.UpdateBarberPointsRule)
+	}
+
+	// 储值与次卡：这三类资源有明确的「归属员工」列（operator_id），按 design 第四节
+	// 挂 DataScope——发型师只能看到自己经手的充值、流水与次卡。
+	rechargeGroup := protected.Group("/recharges")
+	{
+		rechargeGroup.GET("", middleware.PermissionRequired("recharges:view"), middleware.DataScope("recharges"), controllers.GetBarberRechargeList)
+		rechargeGroup.POST("", middleware.PermissionRequired("recharges:create"), controllers.CreateBarberRecharge)
+		// 充值退款仅店主/管理员：只退本金、一笔充值只退一次。
+		rechargeGroup.POST("/:id/refund", middleware.PermissionRequired("recharges:refund"), controllers.RefundBarberRecharge)
+	}
+
+	balanceLedgerGroup := protected.Group("/balance_ledgers")
+	{
+		balanceLedgerGroup.GET("", middleware.PermissionRequired("balance_ledgers:view"), middleware.DataScope("balance_ledgers"), controllers.GetBarberBalanceLedgerList)
+		// 导出走 export 权限码（不是 :view），二次验证在 controller 内完成。
+		balanceLedgerGroup.GET("/export", middleware.PermissionRequired("balance_ledgers:export"), controllers.ExportBarberBalance)
+		// 手工调整仅店主：由 recharges:adjust 控制。
+		balanceLedgerGroup.POST("/adjust", middleware.PermissionRequired("recharges:adjust"), controllers.AdjustBarberBalance)
+		// 告知补登记是店员日常动作，归入余额相关写权限 recharges:create。
+		balanceLedgerGroup.PUT("/:id/notify", middleware.PermissionRequired("recharges:create"), controllers.MarkBarberLedgerNotified)
+	}
+
+	cardGroup := protected.Group("/cards")
+	{
+		cardGroup.GET("", middleware.PermissionRequired("cards:view"), middleware.DataScope("cards"), controllers.GetBarberCardList)
+		cardGroup.POST("", middleware.PermissionRequired("cards:create"), controllers.CreateBarberCard)
+	}
+
+	// 发型师候选：开单选择器与订单列表筛选共用，只返回启用员工。
+	// 不挂 DataScope——发型师数据范围按用户 2026-12-07 口径保持全员可见。
+	stylistGroup := protected.Group("/stylists")
+	{
+		stylistGroup.GET("", middleware.PermissionRequired("stylists:view"), controllers.GetBarberStylistList)
+	}
+
+	// 订单：Owner 列为 barber_orders.stylist_id（design 第四节），
+	// 发型师配 self 档后只能看到自己的订单。
+	orderGroup := protected.Group("/orders")
+	{
+		orderGroup.GET("", middleware.PermissionRequired("orders:view"), middleware.DataScope("orders"), controllers.GetBarberOrderList)
+		// 导出走 export 权限码（不是 :view），二次验证在 controller 内完成。
+		orderGroup.GET("/export", middleware.PermissionRequired("orders:export"), middleware.DataScope("orders"), controllers.ExportBarberOrders)
+		orderGroup.GET("/:id", middleware.PermissionRequired("orders:view"), middleware.DataScope("orders"), controllers.GetBarberOrder)
+		orderGroup.POST("", middleware.PermissionRequired("orders:create"), controllers.CreateBarberOrder)
+		// 开单即结算的原子入口：支付校验失败时不产生订单。
+		orderGroup.POST("/checkout", middleware.PermissionRequired("orders:create"), controllers.CreateBarberOrderAndPay)
+		orderGroup.POST("/:id/pay", middleware.PermissionRequired("orders:create"), controllers.PayBarberOrder)
+		// 改备注与改待支付订单的明细同属开单动作，沿用 orders:create。
+		orderGroup.PUT("/:id", middleware.PermissionRequired("orders:create"), controllers.UpdateBarberOrder)
+		orderGroup.POST("/:id/refund", middleware.PermissionRequired("orders:refund"), controllers.RefundBarberOrder)
+		orderGroup.POST("/:id/partial-refund", middleware.PermissionRequired("orders:refund"), controllers.PartialRefundBarberOrder)
+	}
+
+	// 积分流水：Owner 列为 barber_points_ledgers.operator_id。
+	pointsLedgerGroup := protected.Group("/points_ledgers")
+	{
+		pointsLedgerGroup.GET("", middleware.PermissionRequired("points_ledgers:view"), middleware.DataScope("points_ledgers"), controllers.GetBarberPointsLedgerList)
+		pointsLedgerGroup.GET("/:id", middleware.PermissionRequired("points_ledgers:view"), middleware.DataScope("points_ledgers"), controllers.GetBarberPointsLedger)
+		// 手工调整与一致性校验仅店主：分别由 adjust / verify 权限码控制。
+		pointsLedgerGroup.POST("/adjust", middleware.PermissionRequired("points_ledgers:adjust"), controllers.AdjustBarberPoints)
+		pointsLedgerGroup.POST("/verify", middleware.PermissionRequired("points_ledgers:verify"), controllers.VerifyBarberPointsConsistency)
+	}
+
+	// 存量导入：Owner 列为 barber_import_batches.operator_id。
+	importBatchGroup := protected.Group("/import_batches")
+	{
+		// 模板是静态文件，用 create 权限码（非 :view，不触发 DataScope 接线要求）。
+		importBatchGroup.GET("/template", middleware.PermissionRequired("import_batches:create"), controllers.DownloadBarberImportTemplate)
+		importBatchGroup.POST("/upload", middleware.PermissionRequired("import_batches:create"), controllers.UploadBarberImportFile)
+		importBatchGroup.GET("", middleware.PermissionRequired("import_batches:view"), middleware.DataScope("import_batches"), controllers.GetBarberImportBatchList)
+		importBatchGroup.GET("/:id", middleware.PermissionRequired("import_batches:view"), middleware.DataScope("import_batches"), controllers.GetBarberImportBatch)
+		importBatchGroup.POST("/:id/confirm", middleware.PermissionRequired("import_batches:confirm"), controllers.ConfirmBarberImport)
+		importBatchGroup.POST("/:id/rollback", middleware.PermissionRequired("import_batches:rollback"), controllers.RollbackBarberImport)
+	}
+
+	// 理发记录：Owner 列为 barber_haircut_records.stylist_id（openspec/changes/barber-haircut-record），
+	// 发型师配 self 档后只能看到自己的孩子记录。
+	haircutGroup := protected.Group("/haircut_records")
+	{
+		haircutGroup.GET("", middleware.PermissionRequired("haircut_records:view"), middleware.DataScope("haircut_records"), controllers.GetBarberHaircutRecordList)
+		// 回收站与一致性校验只授予店主/店长，由 delete 权限码控制（非 :view，不做行级范围）。
+		haircutGroup.GET("/recycle", middleware.PermissionRequired("haircut_records:delete"), controllers.GetBarberHaircutRecycleBin)
+		haircutGroup.GET("/verify", middleware.PermissionRequired("haircut_records:delete"), controllers.VerifyBarberHaircutPhotos)
+		haircutGroup.GET("/:id", middleware.PermissionRequired("haircut_records:view"), middleware.DataScope("haircut_records"), controllers.GetBarberHaircutRecord)
+		haircutGroup.POST("", middleware.PermissionRequired("haircut_records:create"), controllers.CreateBarberHaircutRecord)
+		haircutGroup.PUT("/:id", middleware.PermissionRequired("haircut_records:update"), controllers.UpdateBarberHaircutRecord)
+		haircutGroup.DELETE("/:id", middleware.PermissionRequired("haircut_records:delete"), controllers.DeleteBarberHaircutRecord)
+		haircutGroup.POST("/:id/restore", middleware.PermissionRequired("haircut_records:delete"), controllers.RestoreBarberHaircutRecord)
+		haircutGroup.POST("/:id/photos", middleware.PermissionRequired("haircut_records:update"), controllers.UploadBarberHaircutPhotos)
+		haircutGroup.PUT("/:id/photos/:photo_id", middleware.PermissionRequired("haircut_records:update"), controllers.UpdateBarberHaircutPhoto)
+		haircutGroup.DELETE("/:id/photos/:photo_id", middleware.PermissionRequired("haircut_records:update"), controllers.DeleteBarberHaircutPhoto)
+		haircutGroup.POST("/:id/cover", middleware.PermissionRequired("haircut_records:update"), controllers.SetBarberHaircutCover)
+	}
+
+	// 照片读取：不挂 JWT，改由 HMAC 签名 + 过期时间保证时效（<img> 无法带请求头）。
+	api.GET("/haircut_photos/:id", controllers.GetBarberHaircutPhotoFile)
+
+	// 统计报表：只读聚合，仅店主/店长可见（reports:view）。
+	// 不做行级数据范围收窄——报表是全店合计数，按员工收窄会让「营业额」等指标
+	// 与账实不符，故在 guard 的 dataScopeExemptResources 显式豁免（见该清单）。
+	reportGroup := protected.Group("/reports")
+	{
+		reportGroup.GET("/customers", middleware.PermissionRequired("reports:view"), controllers.GetBarberCustomerReport)
+		reportGroup.GET("/store", middleware.PermissionRequired("reports:view"), controllers.GetBarberStoreReport)
+		reportGroup.GET("/new-customers", middleware.PermissionRequired("reports:view"), controllers.GetBarberNewCustomerReport)
+		reportGroup.GET("/churn", middleware.PermissionRequired("reports:view"), controllers.GetBarberChurnReport)
+		reportGroup.GET("/predictions", middleware.PermissionRequired("reports:view"), controllers.GetBarberPredictionReport)
+	}
+
 	// 【gen:routes】
 
 	// 静态托管前端产物（dist/dist-mobile 存在时启用，SPA 回退）

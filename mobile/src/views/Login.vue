@@ -5,15 +5,17 @@
       <div class="brand-bg" :class="{ 'brand-bg--visible': bgLoaded }" :style="bgStyle"></div>
       <div v-if="bgLoaded" class="brand-scrim"></div>
       <div class="brand-content">
-        <van-image
-          v-if="appStore.logoAvailable"
-          :src="appStore.logo"
-          width="52"
-          height="52"
-          fit="contain"
-          class="brand-logo"
-          @error="appStore.markLogoFailed()"
-        />
+        <!-- 品牌区是深色底，深藏青字标直接放会「隐身」，故套白色 chip -->
+        <div v-if="appStore.logoAvailable" class="brand-logo-chip">
+          <van-image
+            :src="appStore.logo"
+            width="132"
+            height="46"
+            fit="contain"
+            class="brand-logo"
+            @error="appStore.markLogoFailed()"
+          />
+        </div>
         <div v-else class="brand-logo-text">{{ (systemName || 'B').charAt(0) }}</div>
         <h1 class="brand-name">{{ systemName }}</h1>
         <p v-if="subtitle" class="brand-subtitle">{{ subtitle }}</p>
@@ -71,7 +73,7 @@ const appStore = useAppStore()
 // 默认凭据提示仅开发态可见。写成三元表达式（而非 v-if 包字面量），让生产构建在
 // import.meta.env.DEV 替换为 false 后常量折叠掉整段，避免明文进入 dist 产物。
 const devTip = import.meta.env.DEV ? '默认账号：admin / admin123' : ''
-const systemName = computed(() => appStore.systemName || 'Base Admin')
+const systemName = computed(() => appStore.systemName || 'LFD CRM')
 const subtitle = computed(() => appStore.subtitle)
 
 const form = reactive({ username: '', password: '' })
@@ -190,8 +192,14 @@ onMounted(() => {
   text-align: center;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
-.brand-logo {
+.brand-logo-chip {
+  display: inline-block;
+  padding: 6px 12px;
   margin-bottom: 12px;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  line-height: 0;
 }
 .brand-logo-text {
   width: 52px;

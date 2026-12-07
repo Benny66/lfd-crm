@@ -66,6 +66,29 @@ func Init() {
 	// 自动迁移建表（系统管理五件套相关表）
 	err = DB.AutoMigrate(
 		// 【gen:migrate】
+		// 理发店业务模块（openspec/changes/barber-core）
+		&models.BarberAccount{},
+		&models.BarberMember{},
+		&models.BarberMemberPreference{},
+		&models.BarberConsentLog{},
+		&models.BarberServiceItem{},
+		&models.BarberStoreConfig{},
+		&models.BarberPointsRule{},
+		&models.BarberOrder{},
+		&models.BarberOrderItem{},
+		&models.BarberOrderPayment{},
+		&models.BarberOrderRefund{},
+		&models.BarberRecharge{},
+		&models.BarberBalanceLedger{},
+		&models.BarberPointsLedger{},
+		&models.BarberCard{},
+		&models.BarberCardUsage{},
+		&models.BarberImportBatch{},
+		&models.BarberImportRow{},
+		&models.BarberAuditLog{},
+		// 理发记录与照片（openspec/changes/barber-haircut-record）
+		&models.BarberHaircutRecord{},
+		&models.BarberHaircutPhoto{},
 		&models.User{},
 		&models.Role{},
 		&models.UserRole{},
@@ -83,6 +106,31 @@ func Init() {
 	)
 	if err != nil {
 		log.Fatalf("数据库迁移失败: %v", err)
+	}
+
+	// 报表聚合热点索引（openspec/changes/barber-reports）。
+	// 报表按 paid_at 区间扫订单、按 created_at 区间扫充值/流水；用原生 SQL 建索引
+	// 是为了覆盖内嵌 BaseModel 的 created_at（结构体 tag 无法逐模型区分）。
+	// HasIndex 守卫保证二次启动幂等，SQLite 与 MySQL 都支持 CREATE INDEX。
+	reportIndexes := []struct {
+		model interface{}
+		name  string
+		sql   string
+	}{
+		{&models.BarberOrder{}, "idx_barber_orders_status_paid_at",
+			"CREATE INDEX idx_barber_orders_status_paid_at ON barber_orders(status, paid_at)"},
+		{&models.BarberRecharge{}, "idx_barber_recharges_created_at",
+			"CREATE INDEX idx_barber_recharges_created_at ON barber_recharges(created_at)"},
+		{&models.BarberBalanceLedger{}, "idx_barber_balance_ledgers_created_at",
+			"CREATE INDEX idx_barber_balance_ledgers_created_at ON barber_balance_ledgers(created_at)"},
+	}
+	for _, idx := range reportIndexes {
+		if DB.Migrator().HasIndex(idx.model, idx.name) {
+			continue
+		}
+		if e := DB.Exec(idx.sql).Error; e != nil {
+			log.Printf("创建报表索引 %s 失败（不影响功能，仅影响聚合性能）: %v", idx.name, e)
+		}
 	}
 
 	// 迁移完成后重新开启外键约束（仅 SQLite）
@@ -166,6 +214,48 @@ func initBaseData() {
 		{Name: "部门新增", Code: "departments:create", Type: "api", Status: 1},
 		{Name: "部门编辑", Code: "departments:edit", Type: "api", Status: 1},
 		{Name: "部门删除", Code: "departments:delete", Type: "api", Status: 1},
+		// 理发店业务模块权限（openspec/changes/barber-core）
+		// Sort 不写死：syncPermissions 按表内最大值递增。
+		{Name: "查看账户", Code: "accounts:view", Type: "api", Status: 1},
+		{Name: "创建账户", Code: "accounts:create", Type: "api", Status: 1},
+		{Name: "编辑账户", Code: "accounts:edit", Type: "api", Status: 1},
+		{Name: "查看成员", Code: "members:view", Type: "api", Status: 1},
+		{Name: "创建成员", Code: "members:create", Type: "api", Status: 1},
+		{Name: "编辑成员", Code: "members:edit", Type: "api", Status: 1},
+		{Name: "查看完整手机号", Code: "members:phone:view", Type: "api", Status: 1},
+		{Name: "查看订单", Code: "orders:view", Type: "api", Status: 1},
+		{Name: "查看发型师候选", Code: "stylists:view", Type: "api", Status: 1},
+		{Name: "创建订单", Code: "orders:create", Type: "api", Status: 1},
+		{Name: "订单退款", Code: "orders:refund", Type: "api", Status: 1},
+		{Name: "导出订单", Code: "orders:export", Type: "api", Status: 1},
+		{Name: "查看充值", Code: "recharges:view", Type: "api", Status: 1},
+		{Name: "创建充值", Code: "recharges:create", Type: "api", Status: 1},
+		{Name: "充值退款", Code: "recharges:refund", Type: "api", Status: 1},
+		{Name: "余额手工调整", Code: "recharges:adjust", Type: "api", Status: 1},
+		{Name: "查看余额流水", Code: "balance_ledgers:view", Type: "api", Status: 1},
+		{Name: "导出余额与流水", Code: "balance_ledgers:export", Type: "api", Status: 1},
+		{Name: "查看积分流水", Code: "points_ledgers:view", Type: "api", Status: 1},
+		{Name: "积分手工调整", Code: "points_ledgers:adjust", Type: "api", Status: 1},
+		{Name: "积分一致性校验", Code: "points_ledgers:verify", Type: "api", Status: 1},
+		{Name: "查看次卡", Code: "cards:view", Type: "api", Status: 1},
+		{Name: "购买次卡", Code: "cards:create", Type: "api", Status: 1},
+		{Name: "查看导入批次", Code: "import_batches:view", Type: "api", Status: 1},
+		{Name: "上传导入文件", Code: "import_batches:create", Type: "api", Status: 1},
+		{Name: "确认导入", Code: "import_batches:confirm", Type: "api", Status: 1},
+		{Name: "导入回滚", Code: "import_batches:rollback", Type: "api", Status: 1},
+		{Name: "查看服务项目", Code: "service_items:view", Type: "api", Status: 1},
+		{Name: "创建服务项目", Code: "service_items:create", Type: "api", Status: 1},
+		{Name: "编辑服务项目", Code: "service_items:edit", Type: "api", Status: 1},
+		{Name: "删除服务项目", Code: "service_items:delete", Type: "api", Status: 1},
+		{Name: "查看门店配置", Code: "store_config:view", Type: "api", Status: 1},
+		{Name: "编辑门店配置", Code: "store_config:edit", Type: "api", Status: 1},
+		// 理发记录与照片（openspec/changes/barber-haircut-record）
+		{Name: "查看理发记录", Code: "haircut_records:view", Type: "api", Status: 1},
+		{Name: "创建理发记录", Code: "haircut_records:create", Type: "api", Status: 1},
+		{Name: "编辑理发记录与照片", Code: "haircut_records:update", Type: "api", Status: 1},
+		{Name: "删除与恢复理发记录", Code: "haircut_records:delete", Type: "api", Status: 1},
+		// 统计报表（openspec/changes/barber-reports）
+		{Name: "查看统计报表", Code: "reports:view", Type: "api", Status: 1},
 	}
 	syncPermissions(permissions)
 
@@ -205,6 +295,48 @@ func initBaseData() {
 		var viewPermissions []models.Permission
 		DB.Where("code LIKE ?", "%:view").Find(&viewPermissions)
 		syncRolePermissions(userRole.ID, viewPermissions)
+	}
+
+	initBarberBaseData()
+}
+
+// initBarberBaseData 初始化理发店模块的基础数据（门店配置单例 + 默认积分规则）。
+//
+// MUST 保持幂等（先 Count 再 Create）：基座每次启动都会跑 initBaseData，
+// 重复初始化会把店主改过的配置冲掉。
+func initBarberBaseData() {
+	// 门店配置单例：系统内仅一条。已存在则跳过，保留店主已改的取值。
+	var configCount int64
+	DB.Model(&models.BarberStoreConfig{}).Count(&configCount)
+	if configCount == 0 {
+		DB.Create(&models.BarberStoreConfig{
+			SubjectType:            models.SubjectTypeIndividual,
+			DeductionOrder:         models.DeductionOrderGiftFirst,
+			PointsPerYuan:          1,      // 100 元 = 100 积分
+			PointsRedeemRate:       100,    // 100 积分抵 1 元（本次不实现抵扣）
+			PointsDeductCapPercent: 20,     // 单笔抵扣上限 20%（本次不实现抵扣）
+			PointsBalanceCap:       100000, // 单账户积分余额上限
+			MaxMembersPerAccount:   6,
+			LevelSilverCents:       50000,  // 累计充值 500 元升银卡
+			LevelGoldCents:         100000, // 累计充值 1000 元升金卡
+			LevelBlackCents:        300000, // 累计充值 3000 元升黑卡
+			CardEnabled:            true,
+		})
+	}
+
+	// 默认积分规则。本次只自动触发 consume 与 first_visit；
+	// birthday / invite / activity 无调度支撑，默认停用（店主可自行开启但不会自动发放）。
+	var ruleCount int64
+	DB.Model(&models.BarberPointsRule{}).Count(&ruleCount)
+	if ruleCount == 0 {
+		rules := []models.BarberPointsRule{
+			{RuleKey: models.PointsRuleKeyConsume, Name: "消费获取", PointsValue: 1, Enabled: true},
+			{RuleKey: models.PointsRuleKeyFirstVisit, Name: "首次到店奖励", PointsValue: 50, Enabled: true},
+			{RuleKey: models.PointsRuleKeyBirthday, Name: "生日奖励", PointsValue: 100, Enabled: false},
+			{RuleKey: models.PointsRuleKeyInvite, Name: "邀请奖励", PointsValue: 200, Enabled: false},
+			{RuleKey: models.PointsRuleKeyActivity, Name: "活动奖励", PointsValue: 0, Enabled: false},
+		}
+		DB.Create(&rules)
 	}
 }
 

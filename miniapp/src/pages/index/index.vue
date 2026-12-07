@@ -7,12 +7,12 @@
         class="header-logo"
         @error="appStore.markLogoFailed()"
       />
-      <text class="header-title">{{ appStore.systemName || 'Base Admin' }}</text>
+      <text class="header-title">{{ appStore.systemName || 'LFD CRM' }}</text>
     </view>
 
     <view class="index-body">
       <view class="welcome-card">
-        <text class="welcome-text">欢迎来到{{ appStore.systemName || 'Base Admin' }}</text>
+        <text class="welcome-text">欢迎来到{{ appStore.systemName || 'LFD CRM' }}</text>
         <text class="welcome-sub" v-if="appStore.isLoggedIn">
           当前用户：{{ appStore.userInfo?.real_name || appStore.userInfo?.username }}
         </text>

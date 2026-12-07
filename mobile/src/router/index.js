@@ -16,6 +16,47 @@ const routes = [
     name: 'Mine',
     component: () => import('@/views/Mine.vue'),
   },
+  // ==================== 理发店店员端（openspec/changes/barber-core）====================
+  {
+    path: '/barber/register',
+    name: 'BarberRegister',
+    component: () => import('@/views/barber/Register.vue'),
+  },
+  {
+    path: '/barber/members',
+    name: 'BarberMemberSearch',
+    component: () => import('@/views/barber/MemberSearch.vue'),
+  },
+  {
+    path: '/barber/members/:id',
+    name: 'BarberMemberDetail',
+    component: () => import('@/views/barber/MemberDetail.vue'),
+  },
+  {
+    path: '/barber/checkout',
+    name: 'BarberCheckout',
+    component: () => import('@/views/barber/Checkout.vue'),
+  },
+  {
+    path: '/barber/recharge',
+    name: 'BarberRecharge',
+    component: () => import('@/views/barber/Recharge.vue'),
+  },
+  {
+    path: '/barber/buy-card',
+    name: 'BarberBuyCard',
+    component: () => import('@/views/barber/BuyCard.vue'),
+  },
+  {
+    path: '/barber/haircut/create',
+    name: 'BarberHaircutCreate',
+    component: () => import('@/views/barber/HaircutRecord.vue'),
+  },
+  {
+    path: '/barber/balance-ledger',
+    name: 'BarberBalanceLedger',
+    component: () => import('@/views/barber/BalanceLedger.vue'),
+  },
 ]
 
 const router = createRouter({

@@ -7,7 +7,12 @@
 //   3. 分组的 children 不得为空
 //   4. 叶子必须有 meta.title、meta.icon、meta.permission
 //   5. 分组必须可达：存在 path: '' 的子项，或分组自身声明了 redirect
+//   6. 单个分组的可见叶子数不得超过 6（meta.hidden 的下钻页不计），超出须按功能域拆组
 //
+// 单个分组可见叶子上限：超过即要求按功能域拆分为多个一级分组。
+// 隐藏下钻页（meta.hidden: true）不占菜单宽度，不计入。
+const MAX_GROUP_LEAVES = 6
+
 // 解析不到根路由对象时必须报错而非静默放行——延续 guard「护栏要能感知自己瞎了」铁律。
 
 function getProperty(node, name) {
@@ -200,6 +205,20 @@ const menuGroupRule = {
               'menu-grouping：分组 children 不得为空数组——请补充叶子或移除空分组',
             )
             return
+          }
+
+          // 6. 分组可见叶子数上限：超过上限须按功能域拆组，而不是继续往里堆页面
+          const visibleLeaves = groupChildren.filter(
+            (leaf) => getMetaValue(leaf, 'hidden') !== true,
+          )
+          if (visibleLeaves.length > MAX_GROUP_LEAVES) {
+            const groupLabel =
+              isString(title) && title.length > 0 ? `「${title}」` : '该分组'
+            report(
+              context,
+              child,
+              `menu-grouping：分组${groupLabel}当前有 ${visibleLeaves.length} 个可见叶子，超过上限 ${MAX_GROUP_LEAVES}——请按功能域拆分为多个一级分组（meta.hidden 的隐藏下钻页不计入）`,
+            )
           }
 
           // 5. 分组可达：存在 path: '' 的子项 或 分组自身声明了 redirect

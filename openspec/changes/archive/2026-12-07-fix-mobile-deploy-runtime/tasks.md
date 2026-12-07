@@ -23,4 +23,4 @@
 - [x] 4.2 从 `deploy/dist-mobile/index.html` 取资源路径（如 `/m/assets/*.js`）`curl -I`，断言 200 且 content-type 为 `text/javascript`/`text/css`（非桌面 HTML）
 - [x] 4.3 断言 `curl -i http://localhost:8080/m/login` 返回 200 + `dist-mobile/index.html`（history 子路由回退）
 - [x] 4.4 断言 `curl -i http://localhost:8080/static/logo.png` 返回 200；回归桌面端 `curl -i http://localhost:8080/` 与 `curl -i -X POST http://localhost:8080/api/auth/login` 不受影响
-- [ ] 4.5 浏览器实测：手机视口访问 `/m/` 可渲染登录页并完成登录、页面内跳转正常
+- [x] 4.5 浏览器实测：手机视口访问 `/m/` 可渲染登录页并完成登录、页面内跳转正常（2026-12-07 实测：未登录自动跳 `/m/login`、表单完整、console 无报错；登录后 `/m/mine` 与 `/barber/members` 跳转与返回均正常）

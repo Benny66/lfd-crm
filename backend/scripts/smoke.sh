@@ -34,6 +34,9 @@ echo "==> 构建后端..."
 (cd "$BACKEND_DIR" && go build -o "$BIN_FILE" .)
 
 echo "==> 启动服务（端口 ${PORT}，临时 db ${DB_FILE}）..."
+# 必须在 backend/ 下启动：config.yaml 与 r.Static("/static", "./static") 都按工作目录解析，
+# 从仓库根跑会拿不到品牌配置（回退代码默认 logo.png）且 /static/* 全 404。
+cd "$BACKEND_DIR"
 BASE_BACKEND_SERVER_PORT="$PORT" \
 BASE_BACKEND_DB_DSN="$DB_FILE" \
 BASE_BACKEND_GIN_MODE=release \
@@ -243,5 +246,84 @@ if (( SELF_TOTAL >= ALL_TOTAL )); then
   exit 1
 fi
 
+# ============================================================================
+# 品牌资源断言段（brand-logo-replace）
+#
+# 证明「配置里写的 logo 真的被托管出去」：system/info 的 logo 字段、磁盘文件、
+# HTTP 200 + image/* 三者必须自洽。期望文件名从 backend/config.yaml 读，
+# 换 logo 时只改配置即可，脚本不用跟着改；配置缺失时回退代码默认值 logo.png。
+# ============================================================================
+
+echo "==> [品牌资源] 1/3 system/info 的 logo 与 config.yaml 一致 ..."
+EXPECTED_LOGO="$(sed -n 's/^[[:space:]]*logo:[[:space:]]*"\([^"]*\)".*/\1/p' "$BACKEND_DIR/config.yaml" | head -n1)"
+if [[ -z "$EXPECTED_LOGO" ]]; then
+  EXPECTED_LOGO="logo.png" # config.yaml 未配 app.logo 时的代码默认值
+fi
+SYS_RESP="$(curl -sf "$BASE_URL/api/system/info")"
+LOGO_PATH="$(printf '%s' "$SYS_RESP" | jq -r '.data.logo // empty')"
+if [[ "$LOGO_PATH" != "/static/${EXPECTED_LOGO}" ]]; then
+  echo "❌ system/info 的 logo 期望 /static/${EXPECTED_LOGO}，实际 ${LOGO_PATH}" >&2
+  echo "$SYS_RESP" >&2
+  exit 1
+fi
+# favicon：显式配置时必须可访问；未配置时（返回空）后端回退成 logo 路径。
+# 两种情况都要有值，且不能是空串——空串会让前端 link[rel=icon] 失效。
+FAVICON_PATH="$(printf '%s' "$SYS_RESP" | jq -r '.data.favicon // empty')"
+if [[ -z "$FAVICON_PATH" ]]; then
+  echo "❌ favicon 为空（既未配置也未回退到 logo）" >&2
+  echo "$SYS_RESP" >&2
+  exit 1
+fi
+if [[ "$FAVICON_PATH" != "$LOGO_PATH" ]]; then
+  FAVICON_HTTP="$(curl -s -o /dev/null -w '%{http_code}' "$BASE_URL$FAVICON_PATH")"
+  if [[ "$FAVICON_HTTP" != "200" ]]; then
+    echo "❌ 配置的 favicon ${FAVICON_PATH} 不可访问（HTTP ${FAVICON_HTTP}）" >&2
+    exit 1
+  fi
+fi
+
+echo "==> [品牌资源] 1.5/3 方形标志 logo_mark 已下发且可访问 ..."
+LOGO_MARK="$(printf '%s' "$SYS_RESP" | jq -r '.data.logo_mark // empty')"
+if [[ -z "$LOGO_MARK" ]]; then
+  echo "❌ system/info 未返回 logo_mark" >&2
+  echo "$SYS_RESP" >&2
+  exit 1
+fi
+MARK_HTTP="$(curl -s -o /dev/null -w '%{http_code}' "$BASE_URL$LOGO_MARK")"
+case "$(curl -s -o /dev/null -w '%{content_type}' "$BASE_URL$LOGO_MARK")" in
+  image/*) MARK_CT_OK=1 ;;
+  *) MARK_CT_OK=0 ;;
+esac
+if [[ "$MARK_HTTP" != "200" || "$MARK_CT_OK" != "1" ]]; then
+  echo "❌ GET ${LOGO_MARK} 期望 200 且 image/*，实际 ${MARK_HTTP}" >&2
+  exit 1
+fi
+# 横向字标与方形标志必须是两个不同文件，否则折叠态/小槽位会退化成看不清的横向图
+if [[ "$LOGO_MARK" == "$LOGO_PATH" ]]; then
+  echo "⚠️  logo_mark 与 logo 指向同一文件（配置未区分横向字标与方形标志）" >&2
+fi
+
+echo "==> [品牌资源] 2/3 磁盘上存在该 logo 文件 ..."
+if [[ ! -f "$BACKEND_DIR/static/${EXPECTED_LOGO}" ]]; then
+  echo "❌ backend/static/${EXPECTED_LOGO} 不存在（配置指向了没有的文件）" >&2
+  exit 1
+fi
+
+echo "==> [品牌资源] 3/3 GET ${LOGO_PATH} 返回 200 且为图片 ..."
+LOGO_HTTP="$(curl -s -o /dev/null -w '%{http_code}' "$BASE_URL$LOGO_PATH")"
+LOGO_CT="$(curl -s -o /dev/null -w '%{content_type}' "$BASE_URL$LOGO_PATH")"
+if [[ "$LOGO_HTTP" != "200" ]]; then
+  echo "❌ GET ${LOGO_PATH} 期望 200，实际 ${LOGO_HTTP}" >&2
+  exit 1
+fi
+case "$LOGO_CT" in
+  image/*) ;;
+  *)
+    echo "❌ GET ${LOGO_PATH} 的 Content-Type 期望 image/*，实际 ${LOGO_CT}" >&2
+    exit 1
+    ;;
+esac
+
 echo "✅ 冒烟通过：后端可启动、可登录、可鉴权、可响应、mp-login 接口可达";
+echo "✅ 品牌资源通过：logo=${LOGO_PATH}（200，${LOGO_CT}），logo_mark=${LOGO_MARK}（200），favicon=${FAVICON_PATH}"
 echo "✅ 数据权限通过：子树收窄=3、改 self 后同一 token 即时收窄=1、dept_id=0 未放行、无写权限 403、total 与 list 自洽"

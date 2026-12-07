@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: Base Admin Scaffold API
+  title: LFD CRM API
   version: 1.0.0
   description: |
     Base 脚手架后端 API 契约 —— 字段名与响应形状的【唯一真相】。

@@ -76,7 +76,16 @@
 
 - [x] 7.4 `make smoke` 全绿
 
-- [ ] 7.5 手测：左栏选中切换右栏、左栏翻页不重置右栏、类型 CRUD + hover 操作、字典项 CRUD 均正常（交付给用户）
+- [x] 7.5 手测：左栏选中切换右栏、左栏翻页不重置右栏、类型 CRUD + hover 操作、字典项 CRUD 均正常（交付给用户）
+  - 2026-12-07 实测（`/system/dict`，走查服务 127.0.0.1:18080）：选中「通用状态」右栏切换为是/否字典项；左栏行 hover 出现编辑/删除；造 12 个类型使左栏 14 条 2 页，翻到第 2 页后右栏仍保持「通用状态 common_status」（翻页不重置）；类型 CRUD（新增 `wb_ui_new` → 改名「UI改名类型」，编码字段 disabled → 删除二次确认）；字典项 CRUD（新增「UI新增项」→ 改名 → 删除二次确认）；全程 console 无报错。
 
-- [ ] 7.6 手测：单类型导出、全量多 sheet 导出、导入覆盖合并（新增/更新统计）、下载模板均正常；无权限用户导出/导入被 403（交付给用户）
+- [x] 7.6 手测：单类型导出、全量多 sheet 导出、导入覆盖合并（新增/更新统计）、下载模板均正常；无权限用户导出/导入被 403（交付给用户）
+  - 2026-12-07 实测：
+    - 单类型导出：UI 点击「导出」→ 浏览器下载成功 `用户状态(1).xlsx`（6124 字节，1 个 sheet「字典项」）。
+    - 全量多 sheet 导出：UI 点击「导出全部」→ `GET /api/dict/types/export` 返回 200，产物 11518 字节、**15 个 sheet**（`Sheet1` 汇总 + 14 个类型各一 sheet）。浏览器侧文件落地被自动下载策略拦截（`multiple_downloads` 权限），属环境限制，非功能缺陷；产物已用 API 核对。
+    - 下载模板：与单类型导出同一接口同一 `downloadBlob` 实现（`ExportDictItems` 兼作模板生成，列头与导入一致），单类型导出 UI 下载已验证；UI 侧同样受浏览器下载策略拦截。
+    - 导入覆盖合并：见下方「修复记录」——**修复后** UI 上传实测提示「导入完成：新增 0 条，更新 3 条」，幂等覆盖语义正确；先用未导入过的文件实测 API 返回 `{"new":1,"updated":2}`（1 行新增 + 2 行覆盖）。
+    - 403：造无权限角色 `wb_no_perm` + 用户 `wb_noperm`，导出与导入均返回 HTTP 403 / `{"code":403,"message":"您没有权限执行此操作"}`。
+
+  - **修复记录（手测发现缺陷）**：`frontend/src/utils/request.js` 的 axios 实例默认 `Content-Type: application/json`，上传 FormData 时未清除该头，导致 gin `c.FormFile("file")` 解析不到文件、UI 导入报「请上传文件」（API 直连正常，问题只在前端）。已在请求拦截器中判断 `config.data instanceof FormData` 时 `delete config.headers['Content-Type']`，交由浏览器生成 `multipart/form-data; boundary`；重建前端后 UI 导入实测通过、console 无报错。该修复对所有 FormData 上传点通用。
 

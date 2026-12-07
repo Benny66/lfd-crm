@@ -3,15 +3,27 @@
     <!-- 侧边栏 -->
     <el-aside :width="isCollapse ? '64px' : '200px'" class="aside">
       <div class="logo">
-        <img
-          v-if="appStore.logoAvailable"
-          :src="appStore.logo"
-          class="logo-img"
-          alt="logo"
-          @error="appStore.markLogoFailed()"
-        />
-        <span v-else-if="!isCollapse">{{ systemName }}</span>
-        <span v-else>{{ (systemName || 'B').charAt(0) }}</span>
+        <!-- 深色底（#001529）上深藏青字标会「隐身」，故品牌图统一放在白色圆角 chip 上；
+             展开态用横向字标，折叠态（64px）字标不可辨认，改用方形标志 -->
+        <span class="logo-chip" :class="{ 'logo-chip--collapsed': isCollapse }">
+          <img
+            v-if="isCollapse && appStore.logoMarkAvailable"
+            :src="appStore.logoMark"
+            class="logo-mark"
+            alt="logo"
+            @error="appStore.markLogoFailed()"
+          />
+          <img
+            v-else-if="appStore.logoAvailable"
+            :src="appStore.logo"
+            class="logo-img"
+            alt="logo"
+            @error="appStore.markLogoFailed()"
+          />
+          <span v-else class="logo-fallback">
+            {{ isCollapse ? (systemName || 'B').charAt(0) : systemName }}
+          </span>
+        </span>
       </div>
       <el-menu
         :default-active="$route.path"
@@ -120,7 +132,7 @@ const appStore = useAppStore()
 
 const isCollapse = ref(false)
 const userInfo = computed(() => appStore.userInfo)
-const systemName = computed(() => appStore.systemName || 'Base Admin')
+const systemName = computed(() => appStore.systemName || 'LFD CRM')
 
 // 菜单从路由声明派生（单一数据源），按两级分组渲染（见 menu-grouping design D1/D3）。
 // 派生顺序：先按 meta.permission 过滤每组叶子（缺省可见、isAdmin 直通），再丢弃叶子数为 0
@@ -134,14 +146,18 @@ const menus = computed(() => {
     if (!Array.isArray(group.children) || group.children.length === 0) continue
     const leaves = group.children
       .filter((item) => {
+        // meta.hidden：下钻页（如成员详情）只走路由不进菜单
+        if (item.meta && item.meta.hidden) return false
         const code = item.meta && item.meta.permission
         return !code || appStore.hasPermission(code)
       })
       .map((item) => ({
-        // 父 path + 子 path 拼出完整 URL（如 system + user = /system/user）
-        path: '/' + [group.path, (item.path || '').replace(/^\//, '')]
-          .filter(Boolean)
-          .join('/'),
+        // 子 path 以 / 开头时视为绝对路径（分组容器只作菜单归类，不参与拼接，
+        // 见 barber-menu-regroup：重构分组不得改变既有 URL）；
+        // 相对 path 仍按「父 path + 子 path」拼出完整 URL（如 system + user = /system/user）
+        path: (item.path || '').startsWith('/')
+          ? item.path
+          : '/' + [group.path, item.path || ''].filter(Boolean).join('/'),
         title: item.meta && item.meta.title,
         icon: item.meta && item.meta.icon,
       }))
@@ -220,6 +236,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 0 12px;
   color: #fff;
   font-size: 18px;
   font-weight: bold;
@@ -227,11 +244,41 @@ onMounted(() => {
   /* 折叠动画期间由 Logo 自己收敛横向溢出，避免溢出到右侧内容区 */
   overflow: hidden;
 }
+/* 白色圆角底：为深藏青/红色的字标在 #001529 深底上提供对比底，避免「隐身」 */
+.logo-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  max-width: 100%;
+  /* 折叠动画期间横向收敛，避免 chip 被压变形 */
+  min-width: 0;
+}
+/* 折叠态：只放方形标志，内边距收窄成正方形 chip */
+.logo-chip--collapsed {
+  padding: 4px;
+}
 .logo-img {
-  height: 36px;
+  height: 30px;
   width: auto;
-  max-width: 160px;
+  max-width: 100%;
   object-fit: contain;
+  display: block;
+}
+.logo-mark {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  display: block;
+}
+.logo-fallback {
+  color: #1d2e48;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
 }
 .menu {
   border-right: none;

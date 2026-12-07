@@ -1,0 +1,367 @@
+<template>
+  <div class="page">
+    <van-nav-bar title="开单结算" left-text="返回" left-arrow @click-left="router.back()" />
+
+    <van-loading v-if="loading" class="loading" size="24px">加载中</van-loading>
+
+    <template v-else>
+      <van-cell-group inset title="会员">
+        <van-cell title="成员" :value="member?.name || '-'" />
+        <van-cell title="账户" :value="account?.title || '-'" />
+        <van-cell title="储值可用" :value="`${yuan(storeBalance)} 元`" />
+        <van-cell title="积分" :value="String(account?.points_balance ?? 0)" />
+      </van-cell-group>
+
+      <van-cell-group inset title="服务发型师（必选）">
+        <van-cell
+          title="发型师"
+          is-link
+          :value="stylistLabel"
+          @click="stylistPickerVisible = true"
+        />
+        <van-cell v-if="!stylistId" title="" value="请选择发型师后再结算" />
+      </van-cell-group>
+
+      <van-cell-group inset title="选择项目">
+        <van-cell
+          v-for="it in items"
+          :key="it.id"
+          :title="it.name"
+          :label="`${yuan(it.price_cents)} 元 / ${it.duration_minutes} 分钟`"
+        >
+          <template #right-icon>
+            <van-stepper
+              :model-value="qtyOf(it.id)"
+              :min="0"
+              :max="99"
+              @change="(v) => setQty(it.id, v)"
+            />
+          </template>
+        </van-cell>
+        <van-empty v-if="!items.length" description="暂无上架项目" />
+      </van-cell-group>
+
+      <van-cell-group inset title="支付方式（可组合）">
+        <van-cell title="应收金额" :value="`${yuan(receivable)} 元`" />
+        <van-cell title="已分配" :value="`${yuan(allocated)} 元`" />
+        <van-cell v-if="diff !== 0" title="差额" :value="`${yuan(Math.abs(diff))} 元`" is-link />
+      </van-cell-group>
+
+      <van-cell-group inset title="金额拆分">
+        <van-cell v-for="(p, idx) in payments" :key="idx" :title="payMethodLabel(p.method)">
+          <template #right-icon>
+            <van-button size="mini" type="danger" plain @click="removePayment(idx)">移除</van-button>
+          </template>
+        </van-cell>
+
+        <van-field
+          v-for="(p, idx) in payments"
+          :key="`amt-${idx}`"
+          :label="`${payMethodLabel(p.method)}金额`"
+          type="number"
+          :model-value="p.amount_yuan"
+          :disabled="p.method === 6"
+          placeholder="元"
+          @update:model-value="(v) => setAmount(idx, v)"
+        >
+          <template #button>
+            <!-- 储值不足：置灰超额输入并显示差额 -->
+            <span v-if="p.method === 4 && storeShortfall > 0" class="shortfall">
+              储值不足，还差 {{ yuan(storeShortfall) }} 元
+            </span>
+            <span v-else-if="p.method === 4 && storeOverdraft > 0" class="shortfall">
+              超出可用储值 {{ yuan(storeOverdraft) }} 元
+            </span>
+          </template>
+        </van-field>
+
+        <!-- 次卡支付需选卡并填次数 -->
+        <van-cell v-for="(p, idx) in cardPayments" :key="`card-${idx}`" title="选择次卡" is-link @click="openCardPicker(idx)">
+          <template #value>
+            {{ p.card_id ? cardLabel(p.card_id) : '点击选择' }}
+          </template>
+        </van-cell>
+        <van-field
+          v-for="(p, idx) in cardPayments"
+          :key="`times-${idx}`"
+          label="扣减次数"
+          type="number"
+          :model-value="p.card_times"
+          @update:model-value="(v) => (p.card_times = Number(v || 0))"
+        />
+
+        <van-cell>
+          <van-button size="small" plain type="primary" @click="addPayment(1)">+现金</van-button>
+          <van-button size="small" plain type="primary" class="ml8" @click="addPayment(2)">+微信</van-button>
+          <van-button size="small" plain type="primary" class="ml8" @click="addPayment(3)">+支付宝</van-button>
+          <van-button
+            size="small"
+            plain
+            type="primary"
+            class="ml8"
+            :disabled="storeBalance <= 0"
+            @click="addPayment(4)"
+          >
+            +储值
+          </van-button>
+          <van-button
+            size="small"
+            plain
+            type="primary"
+            class="ml8"
+            :disabled="!cards.length"
+            @click="addPayment(6)"
+          >
+            +次卡
+          </van-button>
+        </van-cell>
+      </van-cell-group>
+
+      <van-cell-group inset title="其他">
+        <van-field v-model="remark" label="备注" placeholder="可选" />
+      </van-cell-group>
+
+      <div class="submit-bar">
+        <van-button block type="primary" :loading="submitting" :disabled="!canSubmit" @click="handleSubmit">
+          确认结算（{{ yuan(receivable) }} 元）
+        </van-button>
+      </div>
+    </template>
+
+    <van-popup v-model:show="cardPickerVisible" position="bottom" round>
+      <van-cell-group title="选择次卡">
+        <van-cell
+          v-for="c in cards"
+          :key="c.id"
+          :title="`${c.item_name}（剩 ${c.remaining_times} 次）`"
+          :label="c.card_no"
+          is-link
+          @click="pickCard(c)"
+        />
+      </van-cell-group>
+    </van-popup>
+
+    <van-popup v-model:show="stylistPickerVisible" position="bottom" round>
+      <van-picker
+        title="选择发型师"
+        :columns="stylistColumns"
+        @confirm="pickStylist"
+        @cancel="stylistPickerVisible = false"
+      />
+      <van-empty v-if="!stylistColumns.length" description="暂无可选发型师" />
+    </van-popup>
+  </div>
+</template>
+
+<script setup>
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { showToast } from 'vant'
+import {
+  createBarberOrderAndPay,
+  getBarberCardList,
+  getBarberMember,
+  getBarberServiceItemList,
+  getBarberStylistList,
+} from '@/api'
+import { payMethodLabel, toCents, yuan } from '@/utils/barber'
+
+const route = useRoute()
+const router = useRouter()
+
+const loading = ref(false)
+const submitting = ref(false)
+const member = ref(null)
+const account = ref(null)
+const items = ref([])
+const cards = ref([])
+const remark = ref('')
+const qtyMap = reactive({})
+const payments = ref([])
+const cardPickerVisible = ref(false)
+const pendingCardIdx = ref(-1)
+
+// 发型师必选：后端 createOrderTx 会拒 stylist_id = 0，这里提前在提交按钮上禁用。
+const stylists = ref([])
+const stylistId = ref(0)
+const stylistPickerVisible = ref(false)
+const stylistColumns = computed(() =>
+  stylists.value.map((s) => ({ text: s.real_name, value: s.id })),
+)
+const stylistLabel = computed(
+  () => stylists.value.find((s) => s.id === stylistId.value)?.real_name || '点击选择',
+)
+
+function pickStylist(event) {
+  const option = event?.selectedOptions?.[0]
+  if (option) stylistId.value = option.value
+  stylistPickerVisible.value = false
+}
+
+const storeBalance = computed(
+  () => (account.value?.principal_balance_cents || 0) + (account.value?.gift_balance_cents || 0),
+)
+
+const orderItems = computed(() =>
+  items.value
+    .filter((it) => qtyMap[it.id] > 0)
+    .map((it) => ({ item_id: it.id, qty: qtyMap[it.id], discount_cents: 0 })),
+)
+
+const receivable = computed(() =>
+  orderItems.value.reduce((sum, li) => {
+    const it = items.value.find((i) => i.id === li.item_id)
+    return sum + (it ? it.price_cents * li.qty : 0)
+  }, 0),
+)
+
+const allocated = computed(() =>
+  payments.value.reduce((sum, p) => sum + toCents(p.amount_yuan), 0),
+)
+
+const diff = computed(() => receivable.value - allocated.value)
+
+// 储值不足提示：只要选了储值支付且余额覆盖不了应收，就提示还差多少（spec 要求）。
+// 这是提示而非阻断——差额由其它支付方式补齐后仍可提交。
+const storeShortfall = computed(() => {
+  if (!payments.value.some((p) => p.method === 4)) return 0
+  if (diff.value === 0) return 0 // 差额已由其它支付方式补齐，不再提示
+  return Math.max(0, receivable.value - storeBalance.value)
+})
+
+// 储值行金额不得超过可用余额（后端也会拒，这里提前给出可提交的判断）。
+const storeOverdraft = computed(() => {
+  const storePay = payments.value.filter((p) => p.method === 4).reduce((s, p) => s + toCents(p.amount_yuan), 0)
+  return Math.max(0, storePay - storeBalance.value)
+})
+
+const cardPayments = computed(() =>
+  payments.value.map((p, idx) => ({ ...p, idx })).filter((p) => p.method === 6),
+)
+
+const canSubmit = computed(
+  () => orderItems.value.length > 0 && diff.value === 0 && storeOverdraft.value === 0 && stylistId.value > 0,
+)
+
+function qtyOf(id) {
+  return qtyMap[id] || 0
+}
+
+function setQty(id, v) {
+  qtyMap[id] = Number(v || 0)
+}
+
+function addPayment(method) {
+  const remain = Math.max(0, diff.value)
+  payments.value.push({
+    method,
+    // 储值行默认填「剩余应收」但不超余额，避免店员手输
+    amount_yuan: method === 6 ? 0 : Number(yuan(method === 4 ? Math.min(remain, storeBalance.value) : remain)),
+    card_id: 0,
+    card_times: 0,
+  })
+}
+
+function removePayment(idx) {
+  payments.value.splice(idx, 1)
+}
+
+function setAmount(idx, v) {
+  payments.value[idx].amount_yuan = Number(v || 0)
+}
+
+function cardLabel(cardId) {
+  const c = cards.value.find((x) => x.id === cardId)
+  return c ? `${c.item_name}（剩 ${c.remaining_times} 次）` : '-'
+}
+
+function openCardPicker(idx) {
+  pendingCardIdx.value = idx
+  cardPickerVisible.value = true
+}
+
+function pickCard(card) {
+  const p = payments.value[pendingCardIdx.value]
+  p.card_id = card.id
+  // 次卡金额由后端按明细计算，前端只登记次数
+  p.card_times = orderItems.value
+    .filter((li) => li.item_id === card.item_id)
+    .reduce((s, li) => s + li.qty, 0)
+  cardPickerVisible.value = false
+}
+
+async function fetchContext() {
+  loading.value = true
+  try {
+    const memberId = route.query.member_id
+    const [detail, itemList, cardList, stylistList] = await Promise.all([
+      getBarberMember(memberId),
+      getBarberServiceItemList({ page: 1, page_size: 100, status: 1 }),
+      getBarberCardList({ page: 1, page_size: 50, account_id: 0, status: 1 }),
+      getBarberStylistList(),
+    ])
+    member.value = detail.data.member
+    account.value = detail.data.account
+    items.value = itemList.data.list || []
+    stylists.value = stylistList.data.list || []
+    // 只保留该账户的有效次卡
+    const all = cardList.data.list || []
+    cards.value = all.filter((c) => c.account_id === detail.data.account.id && c.remaining_times > 0)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function handleSubmit() {
+  submitting.value = true
+  try {
+    const res = await createBarberOrderAndPay({
+      member_id: member.value.id,
+      stylist_id: stylistId.value,
+      order_source: 1,
+      remark: remark.value,
+      items: orderItems.value,
+      payments: payments.value.map((p) => ({
+        method: p.method,
+        amount_cents: toCents(p.amount_yuan),
+        card_id: p.card_id,
+        card_times: p.card_times,
+      })),
+    })
+    showToast({ message: '结算成功', position: 'top' })
+    router.push({ name: 'BarberMemberDetail', params: { id: member.value.id } })
+    return res
+  } finally {
+    submitting.value = false
+  }
+}
+
+onMounted(fetchContext)
+</script>
+
+<style scoped>
+.page {
+  min-height: 100%;
+  background: #f7f8fa;
+  padding-bottom: 80px;
+}
+.loading {
+  padding: 32px 0;
+  text-align: center;
+}
+.ml8 {
+  margin-left: 8px;
+}
+.shortfall {
+  color: #ee0a24;
+  font-size: 12px;
+}
+.submit-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 12px 16px;
+  background: #fff;
+}
+</style>

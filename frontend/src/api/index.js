@@ -72,3 +72,115 @@ export const clearOperationLog = () => request.delete('/logs/operation')
 
 // ==================== 系统信息 ====================
 export const getSystemInfo = () => request.get('/system/info')
+
+// ==================== 理发店：账户与成员 ====================
+export const checkBarberPhone = (phone) => request.get('/accounts/check-phone', { params: { phone } })
+export const createBarberAccount = (data) => request.post('/accounts', data)
+export const getBarberAccount = (id) => request.get(`/accounts/${id}`)
+export const getBarberAccountPhone = (id) => request.get(`/accounts/${id}/phone`)
+export const getBarberMemberList = (params) => request.get('/members', { params })
+export const getBarberMember = (id) => request.get(`/members/${id}`)
+export const createBarberMember = (data) => request.post('/members', data)
+export const updateBarberMember = (id, data) => request.put(`/members/${id}`, data)
+export const saveBarberPreference = (id, data) => request.put(`/members/${id}/preference`, data)
+export const createBarberConsent = (id, data) => request.post(`/members/${id}/consents`, data)
+export const getBarberAuditLogList = (params) => request.get('/barber_audit_logs', { params })
+
+// ==================== 理发店：服务项目与门店配置 ====================
+export const getBarberServiceItemList = (params) => request.get('/service_items', { params })
+export const getBarberServiceItem = (id) => request.get(`/service_items/${id}`)
+export const createBarberServiceItem = (data) => request.post('/service_items', data)
+export const updateBarberServiceItem = (id, data) => request.put(`/service_items/${id}`, data)
+export const deleteBarberServiceItem = (id) => request.delete(`/service_items/${id}`)
+export const getBarberStoreConfig = () => request.get('/store_config')
+export const updateBarberStoreConfig = (data) => request.put('/store_config', data)
+export const getBarberPointsRuleList = () => request.get('/points_rules')
+export const updateBarberPointsRule = (id, data) => request.put(`/points_rules/${id}`, data)
+
+// ==================== 理发店：储值与次卡 ====================
+export const getBarberRechargeList = (params) => request.get('/recharges', { params })
+export const createBarberRecharge = (data) => request.post('/recharges', data)
+export const getBarberBalanceLedgerList = (params) => request.get('/balance_ledgers', { params })
+// 导出走二次验证：登录密码放在请求头 X-Confirm-Password（design 第十七节），
+// MUST NOT 放进 query 或 body，避免进 access log 与操作日志的 req_body。
+export const exportBarberBalance = (params, confirmPassword) =>
+  request.get('/balance_ledgers/export', {
+    params,
+    responseType: 'blob',
+    headers: { 'X-Confirm-Password': confirmPassword },
+  })
+export const adjustBarberBalance = (data) => request.post('/balance_ledgers/adjust', data)
+export const markBarberLedgerNotified = (id) => request.put(`/balance_ledgers/${id}/notify`)
+export const getBarberCardList = (params) => request.get('/cards', { params })
+export const createBarberCard = (data) => request.post('/cards', data)
+
+// ==================== 理发店：订单 ====================
+export const getBarberOrderList = (params) => request.get('/orders', { params })
+export const getBarberOrder = (id) => request.get(`/orders/${id}`)
+export const createBarberOrder = (data) => request.post('/orders', data)
+export const createBarberOrderAndPay = (data) => request.post('/orders/checkout', data)
+export const payBarberOrder = (id, data) => request.post(`/orders/${id}/pay`, data)
+export const updateBarberOrder = (id, data) => request.put(`/orders/${id}`, data)
+export const refundBarberOrder = (id, data) => request.post(`/orders/${id}/refund`, data)
+export const partialRefundBarberOrder = (id, data) => request.post(`/orders/${id}/partial-refund`, data)
+// 导出走二次验证：登录密码放请求头 X-Confirm-Password（同余额导出，MUST NOT 进 query/body）。
+export const exportBarberOrders = (params, confirmPassword) =>
+  request.get('/orders/export', {
+    params,
+    responseType: 'blob',
+    headers: { 'X-Confirm-Password': confirmPassword },
+  })
+// 发型师候选（开单选择器与订单列表筛选共用；权限码 stylists:view）。
+export const getBarberStylistList = () => request.get('/stylists')
+export const refundBarberRecharge = (id, data) => request.post(`/recharges/${id}/refund`, data)
+
+// ==================== 理发店：积分 ====================
+export const getBarberPointsLedgerList = (params) => request.get('/points_ledgers', { params })
+export const getBarberPointsLedger = (id) => request.get(`/points_ledgers/${id}`)
+export const adjustBarberPoints = (data) => request.post('/points_ledgers/adjust', data)
+export const verifyBarberPoints = () => request.post('/points_ledgers/verify')
+
+// ==================== 理发店：存量导入 ====================
+export const downloadBarberImportTemplate = () =>
+  request.get('/import_batches/template', { responseType: 'blob' })
+export const uploadBarberImportFile = (file) => {
+  const form = new FormData()
+  form.append('file', file)
+  return request.post('/import_batches/upload', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+}
+export const getBarberImportBatchList = (params) => request.get('/import_batches', { params })
+export const getBarberImportBatch = (id) => request.get(`/import_batches/${id}`)
+export const confirmBarberImport = (id, data) => request.post(`/import_batches/${id}/confirm`, data)
+export const rollbackBarberImport = (id) => request.post(`/import_batches/${id}/rollback`)
+
+// ==================== 理发店：理发记录与照片 ====================
+export const getBarberHaircutList = (params) => request.get('/haircut_records', { params })
+export const getBarberHaircut = (id) => request.get(`/haircut_records/${id}`)
+export const createBarberHaircut = (data) => request.post('/haircut_records', data)
+export const updateBarberHaircut = (id, data) => request.put(`/haircut_records/${id}`, data)
+export const deleteBarberHaircut = (id, data) => request.delete(`/haircut_records/${id}`, { data })
+export const restoreBarberHaircut = (id) => request.post(`/haircut_records/${id}/restore`)
+export const getBarberHaircutRecycleBin = (params) => request.get('/haircut_records/recycle', { params })
+export const verifyBarberHaircutPhotos = () => request.get('/haircut_records/verify')
+export const uploadBarberHaircutPhotos = (id, files) => {
+  const form = new FormData()
+  files.forEach((f) => form.append('files', f))
+  return request.post(`/haircut_records/${id}/photos`, form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+}
+export const updateBarberHaircutPhoto = (id, photoId, data) =>
+  request.put(`/haircut_records/${id}/photos/${photoId}`, data)
+export const deleteBarberHaircutPhoto = (id, photoId) =>
+  request.delete(`/haircut_records/${id}/photos/${photoId}`)
+export const setBarberHaircutCover = (id, photoId) =>
+  request.post(`/haircut_records/${id}/cover`, { photo_id: photoId })
+
+// ==================== 统计报表（PRD 3.8，五张表） ====================
+export const getBarberCustomerReport = (params) => request.get('/reports/customers', { params })
+export const getBarberStoreReport = (params) => request.get('/reports/store', { params })
+export const getBarberNewCustomerReport = (params) => request.get('/reports/new-customers', { params })
+export const getBarberChurnReport = (params) => request.get('/reports/churn', { params })
+export const getBarberPredictionReport = (params) => request.get('/reports/predictions', { params })

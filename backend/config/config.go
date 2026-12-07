@@ -36,7 +36,8 @@ type AppConfig struct {
 	Name          string `yaml:"name"`            // 系统名称
 	Subtitle      string `yaml:"subtitle"`        // 系统副标题
 	Footer        string `yaml:"footer"`          // 页脚
-	Logo          string `yaml:"logo"`            // 品牌 logo 文件名（放 backend/static/）
+	Logo          string `yaml:"logo"`            // 品牌 logo 文件名（放 backend/static/，横向字标）
+	LogoMark      string `yaml:"logo_mark"`       // 方形标志文件名（放 backend/static/，小尺寸槽位与折叠态用，缺省回退 logo）
 	Favicon       string `yaml:"favicon"`         // 浏览器标签图标文件名（放 backend/static/，缺省回退 logo）
 	LoginBg       string `yaml:"login_bg"`        // 桌面端登录页背景图文件名（放 backend/static/，留空回退渐变）
 	LoginBgMobile string `yaml:"login_bg_mobile"` // 移动端登录页背景图文件名（留空回退 login_bg）
@@ -97,6 +98,7 @@ func init() {
 			Subtitle:      "",
 			Footer:        "",
 			Logo:          "logo.png",
+			LogoMark:      "",
 			Favicon:       "",
 			LoginBg:       "",
 			LoginBgMobile: "",
@@ -175,6 +177,7 @@ type yamlFile struct {
 		Subtitle      string `yaml:"subtitle"`
 		Footer        string `yaml:"footer"`
 		Logo          string `yaml:"logo"`
+		LogoMark      string `yaml:"logo_mark"`
 		Favicon       string `yaml:"favicon"`
 		LoginBg       string `yaml:"login_bg"`
 		LoginBgMobile string `yaml:"login_bg_mobile"`
@@ -243,6 +246,9 @@ func loadYAMLConfig() {
 	}
 	if yf.App.Logo != "" {
 		GlobalConfig.App.Logo = yf.App.Logo
+	}
+	if yf.App.LogoMark != "" {
+		GlobalConfig.App.LogoMark = yf.App.LogoMark
 	}
 	if yf.App.Favicon != "" {
 		GlobalConfig.App.Favicon = yf.App.Favicon

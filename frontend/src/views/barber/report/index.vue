@@ -65,7 +65,7 @@
             <el-col :md="8" :sm="24">
               <el-card shadow="never" class="chart-card">
                 <template #header>生命周期分布</template>
-                <ChartBox :option="pieOption(current.sections.lifecycle, lifecycleLabelMap)" :empty="isEmpty(current.sections.lifecycle)" :height="260" />
+                <ChartBox :option="pieOption(current.sections.lifecycle, (v) => lifecycleLabelMap[v] || v)" :empty="isEmpty(current.sections.lifecycle)" :height="260" />
               </el-card>
             </el-col>
             <el-col :md="8" :sm="24">
@@ -437,6 +437,14 @@ function toShareMap(list) {
   return out
 }
 
+// labelFn 支持传函数，也支持直接传 { 原值: 展示名 } 的映射对象；
+// 早期有的调用点传的是映射对象，按函数调用会在有数据时抛错并拖垮整块面板。
+function resolveLabel(labelFn, key) {
+  if (typeof labelFn === 'function') return labelFn(key)
+  if (labelFn && typeof labelFn === 'object' && labelFn[key] !== undefined) return labelFn[key]
+  return key
+}
+
 function pieOption(map, labelFn, valueKey) {
   const entries = Object.entries(map || {})
   return {
@@ -448,7 +456,7 @@ function pieOption(map, labelFn, valueKey) {
         radius: ['38%', '62%'],
         center: ['50%', '45%'],
         data: entries.map(([k, v]) => ({
-          name: labelFn ? labelFn(k) : k,
+          name: resolveLabel(labelFn, k),
           value: valueKey ? v[valueKey] : v,
         })),
         label: { formatter: '{b}: {c}' },

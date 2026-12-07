@@ -60,12 +60,12 @@ type ReportEnvelope struct {
 
 // ReportFilter 报表筛选条件。
 type ReportFilter struct {
-	Range   string
-	From    string
-	To      string
-	Compare string
-	Refresh bool
-	Page    int
+	Range    string
+	From     string
+	To       string
+	Compare  string
+	Refresh  bool
+	Page     int
 	PageSize int
 }
 
@@ -204,32 +204,37 @@ type reportVisit struct {
 
 // reportSnapshot 报表所需数据的只读快照。
 type reportSnapshot struct {
-	start, end             time.Time
-	accounts               []models.BarberAccount
-	members                []models.BarberMember
-	memberByID             map[uint]*models.BarberMember
-	accountByID            map[uint]*models.BarberAccount
-	ordersInRange          []reportVisit
-	visitsByMember         map[uint][]time.Time
-	allVisitsByMember      map[uint][]time.Time
-	lastCategoryByMember   map[uint]string
-	items                  map[uint]models.BarberServiceItem
-	rechargesInRange       []models.BarberRecharge
-	consumeCentsInRange    int64
-	haircutsInRange        []models.BarberHaircutRecord
+	start, end           time.Time
+	accounts             []models.BarberAccount
+	members              []models.BarberMember
+	memberByID           map[uint]*models.BarberMember
+	accountByID          map[uint]*models.BarberAccount
+	ordersInRange        []reportVisit
+	visitsByMember       map[uint][]time.Time
+	allVisitsByMember    map[uint][]time.Time
+	lastCategoryByMember map[uint]string
+	items                map[uint]models.BarberServiceItem
+	rechargesInRange     []models.BarberRecharge
+	consumeCentsInRange  int64
+	haircutsInRange      []models.BarberHaircutRecord
+	// 全量历史的最后一次到店与评价：流失特征看的是「流失前」，不能用区间内的数据。
+	lastVisitByMember        map[uint]reportVisit
+	lastSatisfactionByMember map[uint]int
 }
 
 // loadSnapshot 一次性取数，报表内部共享，避免每个指标各查一次库。
 func loadSnapshot(start, end time.Time) (*reportSnapshot, error) {
 	s := &reportSnapshot{
-		start:                start,
-		end:                  end,
-		memberByID:           map[uint]*models.BarberMember{},
-		accountByID:          map[uint]*models.BarberAccount{},
-		visitsByMember:       map[uint][]time.Time{},
-		allVisitsByMember:    map[uint][]time.Time{},
-		lastCategoryByMember: map[uint]string{},
-		items:                map[uint]models.BarberServiceItem{},
+		start:                    start,
+		end:                      end,
+		memberByID:               map[uint]*models.BarberMember{},
+		accountByID:              map[uint]*models.BarberAccount{},
+		visitsByMember:           map[uint][]time.Time{},
+		allVisitsByMember:        map[uint][]time.Time{},
+		lastCategoryByMember:     map[uint]string{},
+		items:                    map[uint]models.BarberServiceItem{},
+		lastVisitByMember:        map[uint]reportVisit{},
+		lastSatisfactionByMember: map[uint]int{},
 	}
 
 	if err := database.DB.Find(&s.accounts).Error; err != nil {
@@ -293,6 +298,17 @@ func loadSnapshot(start, end time.Time) (*reportSnapshot, error) {
 			}
 			// 最近一次的类别即 D_s 依据（订单按 paid_at 升序遍历，后写覆盖前写）
 			s.lastCategoryByMember[o.MemberID] = category
+			s.lastVisitByMember[o.MemberID] = reportVisit{
+				OrderID:   o.ID,
+				MemberID:  o.MemberID,
+				AccountID: o.AccountID,
+				StylistID: o.StylistID,
+				PaidCents: o.PaidCents,
+				Refunded:  o.RefundedCents,
+				PaidAt:    paid,
+				ItemNames: names,
+				Category:  category,
+			}
 
 			if paid.Before(start) || paid.After(end) {
 				continue
@@ -332,6 +348,18 @@ func loadSnapshot(start, end time.Time) (*reportSnapshot, error) {
 	if err := database.DB.Where("service_date BETWEEN ? AND ?", start, end).
 		Find(&s.haircutsInRange).Error; err != nil {
 		return nil, err
+	}
+
+	// 历史最近一次评价（服务日期升序遍历，后写覆盖）：流失成员的满意度同样要取「流失前」那次。
+	var satHistory []models.BarberHaircutRecord
+	if err := database.DB.
+		Select("member_id", "satisfaction", "service_date").
+		Where("satisfaction > 0").
+		Order("service_date asc").Find(&satHistory).Error; err != nil {
+		return nil, err
+	}
+	for _, h := range satHistory {
+		s.lastSatisfactionByMember[h.MemberID] = h.Satisfaction
 	}
 	return s, nil
 }
@@ -571,17 +599,17 @@ func CustomerReport(f ReportFilter) (*ReportEnvelope, error) {
 			accountTitle = a.Title
 		}
 		list = append(list, map[string]interface{}{
-			"member_id":      m.ID,
-			"name":           m.Name,
-			"account_id":     m.AccountID,
-			"account_title":  accountTitle,
-			"lifecycle":      life,
-			"lifecycle_label": LifecycleLabel(life),
-			"last_visit":     p.LastVisit,
-			"predict_date":   p.PredictDate,
-			"confidence":     p.Confidence,
+			"member_id":        m.ID,
+			"name":             m.Name,
+			"account_id":       m.AccountID,
+			"account_title":    accountTitle,
+			"lifecycle":        life,
+			"lifecycle_label":  LifecycleLabel(life),
+			"last_visit":       p.LastVisit,
+			"predict_date":     p.PredictDate,
+			"confidence":       p.Confidence,
 			"total_spent_yuan": float64(m.TotalSpentCents) / 100,
-			"visit_count":    m.VisitCount,
+			"visit_count":      m.VisitCount,
 		})
 	}
 	page, pageSize, from, to := listPage(len(list), f)
@@ -620,13 +648,13 @@ func CustomerReport(f ReportFilter) (*ReportEnvelope, error) {
 			nullCard("rfm", "RFM 分层分布", "按 R/F/M 三维打分分层", "RFM 分层属 P1，本轮未实现"),
 		},
 		Sections: map[string]interface{}{
-			"lifecycle":         lifecycle,
-			"source_channel":    source,
-			"member_level":      level,
-			"household":         household,
-			"hour_distribution": hourDist,
+			"lifecycle":            lifecycle,
+			"source_channel":       source,
+			"member_level":         level,
+			"household":            household,
+			"hour_distribution":    hourDist,
 			"weekday_distribution": weekdayDist,
-			"top_items":         topItems,
+			"top_items":            topItems,
 		},
 		List: ReportList{Items: list[from:to], Total: int64(len(list)), Page: page, PageSize: pageSize},
 		Meta: newMeta(f, start, end),
@@ -745,12 +773,12 @@ func StoreReport(f ReportFilter) (*ReportEnvelope, error) {
 
 	// 发型师业绩
 	type stylistRow struct {
-		StylistID    uint    `json:"stylist_id"`
-		StylistName  string  `json:"stylist_name"`
-		RevenueYuan  float64 `json:"revenue_yuan"`
-		OrderCount   int     `json:"order_count"`
-		AovYuan      float64 `json:"aov_yuan"`
-		RepeatRate   float64 `json:"repeat_rate"`
+		StylistID       uint     `json:"stylist_id"`
+		StylistName     string   `json:"stylist_name"`
+		RevenueYuan     float64  `json:"revenue_yuan"`
+		OrderCount      int      `json:"order_count"`
+		AovYuan         float64  `json:"aov_yuan"`
+		RepeatRate      float64  `json:"repeat_rate"`
 		AvgSatisfaction *float64 `json:"avg_satisfaction"`
 	}
 	stylistRevenue := map[uint]int64{}
@@ -887,23 +915,23 @@ func StoreReport(f ReportFilter) (*ReportEnvelope, error) {
 			nullCard("appointment_convert", "预约转化率", "预约后到店数 ÷ 预约数", "预约模块未上线"),
 		},
 		Sections: map[string]interface{}{
-			"trend":            trend,
-			"item_structure":   shares,
-			"pay_method":       payMethod,
-			"cash_like_cents":  cashLike,
+			"trend":             trend,
+			"item_structure":    shares,
+			"pay_method":        payMethod,
+			"cash_like_cents":   cashLike,
 			"stored_like_cents": storedLike,
-			"stylists":         stylists,
-			"hour_revenue":     hourRevenue,
-			"weekday_revenue":  weekdayRevenue,
+			"stylists":          stylists,
+			"hour_revenue":      hourRevenue,
+			"weekday_revenue":   weekdayRevenue,
 			"compare": map[string]interface{}{
-				"prev_revenue":       float64(prevRevenue) / 100,
-				"revenue_rate":       growth(float64(revenue), float64(prevRevenue)),
-				"prev_orders":        prevPaidCount,
-				"orders_rate":        growth(float64(paidCount), float64(prevPaidCount)),
-				"prev_aov":           prevAov,
-				"aov_rate":           growth(aov, prevAov),
-				"prev_active":        len(prevActive),
-				"active_rate":        growth(float64(len(curActive)), float64(len(prevActive))),
+				"prev_revenue": float64(prevRevenue) / 100,
+				"revenue_rate": growth(float64(revenue), float64(prevRevenue)),
+				"prev_orders":  prevPaidCount,
+				"orders_rate":  growth(float64(paidCount), float64(prevPaidCount)),
+				"prev_aov":     prevAov,
+				"aov_rate":     growth(aov, prevAov),
+				"prev_active":  len(prevActive),
+				"active_rate":  growth(float64(len(curActive)), float64(len(prevActive))),
 			},
 		},
 		List: ReportList{Items: []interface{}{}, Total: 0, Page: 1, PageSize: 0},
@@ -964,9 +992,9 @@ func NewCustomerReport(f ReportFilter) (*ReportEnvelope, error) {
 	}
 
 	type newCustomer struct {
-		member   models.BarberMember
-		first    time.Time
-		orders   []reportVisit
+		member    models.BarberMember
+		first     time.Time
+		orders    []reportVisit
 		familyNew bool
 	}
 	newCustomers := make([]newCustomer, 0)
@@ -1020,11 +1048,11 @@ func NewCustomerReport(f ReportFilter) (*ReportEnvelope, error) {
 
 	// 渠道分布、首单客单价、二访转化
 	type channelRow struct {
-		Channel     int     `json:"channel"`
-		Count       int     `json:"count"`
-		Share       float64 `json:"share"`
-		FirstAov    float64 `json:"first_aov_yuan"`
-		SecondRate  float64 `json:"second_visit_rate"`
+		Channel    int     `json:"channel"`
+		Count      int     `json:"count"`
+		Share      float64 `json:"share"`
+		FirstAov   float64 `json:"first_aov_yuan"`
+		SecondRate float64 `json:"second_visit_rate"`
 	}
 	channelCount := map[int]int{}
 	channelAmount := map[int]int64{}
@@ -1262,24 +1290,10 @@ func ChurnReport(f ReportFilter) (*ReportEnvelope, error) {
 	sourceDist := map[int]int{}
 	memberAccountIsMember := 0
 	lostMemberCount := 0
-	var lastOrderByMember = map[uint]*reportVisit{}
-	for i := range s.ordersInRange {
-		o := &s.ordersInRange[i]
-		if cur, ok := lastOrderByMember[o.MemberID]; !ok || o.PaidAt.After(cur.PaidAt) {
-			lastOrderByMember[o.MemberID] = o
-		}
-	}
-	memberSatisfaction := map[uint]int{}
-	memberSatDate := map[uint]time.Time{}
-	for _, h := range s.haircutsInRange {
-		if h.Satisfaction <= 0 {
-			continue
-		}
-		if d, ok := memberSatDate[h.MemberID]; !ok || h.ServiceDate.After(d) {
-			memberSatDate[h.MemberID] = h.ServiceDate
-			memberSatisfaction[h.MemberID] = h.Satisfaction
-		}
-	}
+	// 流失前最后项目与满意度都取全量历史：流失成员当期通常已经不下单，
+	// 用区间内订单会把这块图表算成空的。
+	lastOrderByMember := s.lastVisitByMember
+	memberSatisfaction := s.lastSatisfactionByMember
 	for _, m := range s.members {
 		if memberLifecycle[m.ID] != "lost" {
 			continue
@@ -1371,10 +1385,10 @@ func ChurnReport(f ReportFilter) (*ReportEnvelope, error) {
 			nullCard("wake_revenue", "唤醒带来的营收", "唤醒到店订单实收合计", "触达模块未上线"),
 		},
 		Sections: map[string]interface{}{
-			"last_item":       lastItemDist,
-			"satisfaction":    satDist,
-			"source_channel":  sourceDist,
-			"lifecycle":       memberLifecycle,
+			"last_item":      lastItemDist,
+			"satisfaction":   satDist,
+			"source_channel": sourceDist,
+			"lifecycle":      memberLifecycle,
 		},
 		List: ReportList{Items: list[from:to], Total: int64(len(list)), Page: page, PageSize: pageSize},
 		Meta: newMeta(f, start, end),

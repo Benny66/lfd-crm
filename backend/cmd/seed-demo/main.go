@@ -512,9 +512,22 @@ func buildPlans(rnd *rand.Rand, today time.Time, members []models.BarberMember, 
 	for i, d := range memberDefs {
 		start := daysAgo(today, d.FirstDays)
 		end := daysAgo(today, d.LastDays)
-		for cur := start; !cur.After(end); cur = cur.AddDate(0, 0, d.Cadence+jitter(rnd, 3)) {
+		// 本月首访的新客用固定步长：±3 天的抖动会让「6 天前首访 + 3 天二访」
+		// 直接越过窗口，二访率就永远是 0，新客报表看不出转化。
+		step := func() int {
+			if d.FirstDays <= 10 {
+				return d.Cadence
+			}
+			return d.Cadence + jitter(rnd, 3)
+		}
+		for cur := start; !cur.After(end); {
 			at := time.Date(cur.Year(), cur.Month(), cur.Day(), 10+rnd.Intn(10), rnd.Intn(60), 0, 0, time.Local)
 			appendPlan(i, at)
+			n := step()
+			if n < 1 {
+				n = 1
+			}
+			cur = cur.AddDate(0, 0, n)
 		}
 	}
 

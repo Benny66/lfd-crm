@@ -17,9 +17,17 @@ import (
 // DB 全局数据库实例
 var DB *gorm.DB
 
-// Init 初始化数据库连接并自动迁移建表
+// Init 初始化数据库连接并自动迁移建表。
+//
+// 日志级别默认 Info；设置 BASE_BACKEND_DB_LOG=silent 可关闭 SQL 日志，
+// 供一次性脚本（如 cmd/seed-demo）避免把结论淹没在迁移与权限同步的 SQL 里。
 func Init() {
 	var err error
+
+	logLevel := logger.Info
+	if os.Getenv("BASE_BACKEND_DB_LOG") == "silent" {
+		logLevel = logger.Silent
+	}
 
 	dbType := config.GlobalConfig.Database.Type
 
@@ -29,7 +37,7 @@ func Init() {
 		log.Printf("连接 MySQL 数据库: %s@%s/%s", config.GlobalConfig.Database.MySQL.Username,
 			config.GlobalConfig.Database.MySQL.Host, config.GlobalConfig.Database.MySQL.Database)
 		DB, err = gorm.Open(mysql.Open(dsn), &gorm.Config{
-			Logger: logger.Default.LogMode(logger.Info),
+			Logger: logger.Default.LogMode(logLevel),
 		})
 		if err != nil {
 			log.Fatalf("MySQL 连接失败: %v\n请检查 config.yaml 中的 mysql 配置", err)
@@ -44,7 +52,7 @@ func Init() {
 		}
 
 		DB, err = gorm.Open(sqlite.Open(dsn), &gorm.Config{
-			Logger: logger.Default.LogMode(logger.Info),
+			Logger: logger.Default.LogMode(logLevel),
 		})
 		if err != nil {
 			log.Fatalf("SQLite 连接失败: %v", err)

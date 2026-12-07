@@ -174,7 +174,18 @@ make dev-backend / make dev-frontend
 
 # 新业务模块骨架（照 _example/ 生成）
 make gen name=<模块> [group=<分组>]
+
+# 生成示例数据，让五张统计报表打开就有内容（幂等）
+make seed-demo
+make seed-demo ARGS=-force   # 删掉旧示例数据后重建
+make seed-demo ARGS=-reset   # 只清理，不生成
 ```
+
+`seed-demo` 造的是「能被报表算出来」的数据：20 位成员按行为分层（活跃 10 / 沉睡 3 / 流失 2 /
+新客 5，其中 3 位本月首访），15 个会员账户带储值余额，14 个服务项目按剪 / 烫染 / 护理分类，
+3 个示例发型师（`demo_stylist_alan` / `demo_stylist_mia` / `demo_stylist_kevin`，密码 `admin123`），
+以及 117 单跨 10 个月的历史订单。三条不变式保证数字自洽：支付拆分合计 = 实收、账户余额 = 流水累计、
+成员消费统计 = 订单汇总。示例数据以手机号 `138000060xx` 与备注 `seed-demo` 标记，可整体清理。
 
 `smoke-barber.sh` 覆盖 16 段：服务项目 → 新客登记 → 充值 → 组合支付开单 → 余额/积分校验 →
 购卡与扣次 → 整单退款 → 存量导入与回滚 → 发型师必填与部分退款 → 充值退款 → 订单导出 →

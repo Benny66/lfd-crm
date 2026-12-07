@@ -25,6 +25,8 @@ backend:
     reason: JWT 鉴权
   - package: golang.org/x/crypto
     reason: bcrypt 密码哈希
+  - package: golang.org/x/sys
+    reason: 跨平台磁盘余量查询（Windows GetDiskFreeSpaceEx）
   - package: gopkg.in/yaml.v3
     reason: 解析 config.yaml 与 deps.yaml
   - package: github.com/xuri/excelize/v2
@@ -45,6 +47,8 @@ frontend:
     reason: HTTP 请求
   - package: dayjs
     reason: 日期处理
+  - package: echarts
+    reason: 统计报表图表渲染（柱状/折线/饼图，按需引入以控制体积）
 
 mobile:
   - package: vue

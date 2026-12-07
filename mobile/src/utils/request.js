@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { showToast, showConfirmDialog } from 'vant'
 import router from '@/router'
+import { MEMBER_NOT_FOUND } from '@/utils/messages'
 
 const request = axios.create({
   baseURL: '/api',
@@ -38,7 +39,9 @@ request.interceptors.response.use(
     if (res.code === 200) {
       return res
     }
-    const msg = res.message || '请求失败'
+    // 后端有 message 时一律直接用后端文案，不覆盖；仅在后端未给文案时按业务码兜底，
+    // 记录缺失类兜底文案只来自 utils/messages.js（唯一来源）。
+    const msg = res.message || (res.code === 404 ? MEMBER_NOT_FOUND : '请求失败')
     if (!response.config?.skipGlobalError) {
       showToast(msg)
     }

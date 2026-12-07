@@ -204,3 +204,30 @@ func Test_VerifyHaircutPhotoCounts_FixesDrift(t *testing.T) {
 		t.Fatalf("修正后计数应为 0，实际 %d", got.PhotoCount)
 	}
 }
+
+// Test_HaircutStylistName_UsesStaff 理发记录列表的发型师名取员工表，
+// 未关联账号也能正常显示（staff.id 即 stylist_id）。
+func Test_HaircutStylistName_UsesStaff(t *testing.T) {
+	setupBarberTestDB(t)
+	ensureStaffTable(t)
+	acc, mem := mustCreateAccount(t, "13800000201", "王姐")
+	_ = acc
+	mustServiceItem(t, "剪发")
+
+	staff := mustBarberStaff(t, 41, "HAIR-1", "员工米娅", nil, models.StaffTypeBarber, models.StaffStatusOn)
+	rec := models.BarberHaircutRecord{
+		MemberID: mem.ID, AccountID: acc.ID, ServiceDate: time.Now(),
+		StylistID: staff.ID, ServiceItemIDs: "[]", OperatorID: 1,
+	}
+	if err := database.DB.Create(&rec).Error; err != nil {
+		t.Fatalf("建理发记录失败: %v", err)
+	}
+
+	list, total, err := ListHaircutRecords(1, 20, HaircutRecordFilter{MemberID: mem.ID}, &models.DataScope{All: true})
+	if err != nil || total != 1 || len(list) != 1 {
+		t.Fatalf("查列表失败: err=%v total=%d len=%d", err, total, len(list))
+	}
+	if list[0].StylistName != "员工米娅" {
+		t.Errorf("理发记录应取员工姓名，实际 %q", list[0].StylistName)
+	}
+}

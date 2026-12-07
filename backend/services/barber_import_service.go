@@ -514,10 +514,14 @@ func applyImportRow(
 
 // GetImportBatchList 导入批次列表（时间倒序）。
 //
+// 只返回存量储值导入批次（biz_type = 0）：客户档案导入与储值导入共用批次表，
+// 但不共用需求，储值导入列表 MUST NOT 混入客户档案导入批次（见 design D1）。
+//
 // scope 由路由上的 middleware.DataScope("import_batches") 解析后透传；
 // Owner 列为 barber_import_batches.operator_id。
 func GetImportBatchList(page, pageSize int, scope *models.DataScope) ([]models.BarberImportBatch, int64, error) {
-	query := ApplyDataScope(database.DB.Model(&models.BarberImportBatch{}), scope, ScopeColumns{Owner: "operator_id"})
+	query := ApplyDataScope(database.DB.Model(&models.BarberImportBatch{}), scope, ScopeColumns{Owner: "operator_id"}).
+		Where("biz_type = ?", models.ImportBizTypeStoredValue)
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {

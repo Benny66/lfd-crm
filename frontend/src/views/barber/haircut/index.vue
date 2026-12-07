@@ -86,9 +86,15 @@
         <el-table-column label="照片" width="70">
           <template #default="{ row }">{{ row.photo_count }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="150" fixed="right">
+        <el-table-column label="操作" width="220" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+            <el-button
+              v-if="row.order_id > 0"
+              link
+              type="primary"
+              @click="router.push({ name: 'BarberConsume', query: { order_id: row.order_id } })"
+            >编辑消费</el-button>
             <el-button link type="danger" @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
@@ -225,6 +231,7 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useRouter } from 'vue-router'
 import {
   getBarberHaircutList,
   getBarberHaircut,
@@ -244,6 +251,7 @@ import {
 import { PHOTO_ANGLE_OPTIONS } from '@/utils/barber'
 
 const loading = ref(false)
+const router = useRouter()
 const saving = ref(false)
 const uploading = ref(false)
 const rows = ref([])

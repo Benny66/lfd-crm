@@ -54,22 +54,21 @@ type itemDef struct {
 	Minutes int
 }
 
-var itemDefs = []itemDef{
-	{"男士精剪", "剪发", 6800, 45},
-	{"女士剪发", "剪发", 9800, 60},
-	{"儿童剪发", "剪发", 4800, 30},
-	{"刘海修剪", "剪发", 2800, 15},
-	{"数码烫", "烫染", 59800, 180},
-	{"气垫烫", "烫染", 69800, 180},
-	{"全染", "烫染", 39800, 120},
-	{"挑染", "烫染", 49800, 150},
-	{"深层护理", "护理", 26800, 60},
-	{"头皮养护", "护理", 19800, 45},
-	{"蛋白矫正", "护理", 88800, 180},
-	{"洗吹造型", "造型", 3800, 30},
-	{"盘发造型", "造型", 16800, 60},
-	{"修眉", "造型", 2800, 15},
-}
+// itemDefs 从系统默认种子定义派生，MUST NOT 保留第二份 14 项清单。
+// itemDef 的四个字段全部来自 models.DefaultServiceItems；seedItems 的 Sort
+// 仍按本地 i+1 生成，与该定义的 Sort（1..14）同序。
+var itemDefs = func() []itemDef {
+	out := make([]itemDef, 0, len(models.DefaultServiceItems))
+	for _, d := range models.DefaultServiceItems {
+		out = append(out, itemDef{
+			Name:    d.Name,
+			Cat:     d.Category,
+			Price:   d.PriceCents,
+			Minutes: d.DurationMinutes,
+		})
+	}
+	return out
+}()
 
 // rechargeDef 一笔充值：发生在多少天前、本金与赠送金各多少。
 type rechargeDef struct {
@@ -294,8 +293,12 @@ func seedItems(tx *gorm.DB, st *seed) ([]models.BarberServiceItem, error) {
 	return out, nil
 }
 
-// seedStylists 建示例发型师用户，绑定普通用户角色（仅用于业绩归属与展示）。
-func seedStylists(tx *gorm.DB, st *seed) ([]models.User, error) {
+// seedStylists 建示例发型师用户及其员工记录，返回员工 id 集合（与 stylistDefs 同序）。
+//
+// 订单 / 理发记录的 stylist_id 指向员工 id；示例数据 MUST 直接建员工并用 staff.id
+// 写单，不依赖历史迁移兜底（design D3）。工号按用户名生成，-force 重建用户后
+// 会同步刷新关联 user_id。
+func seedStylists(tx *gorm.DB, st *seed) ([]models.BarberStaff, error) {
 	var userRole models.Role
 	_ = tx.Where("code = ?", "user").First(&userRole).Error
 
@@ -304,8 +307,8 @@ func seedStylists(tx *gorm.DB, st *seed) ([]models.User, error) {
 		return nil, err
 	}
 
-	out := make([]models.User, 0, len(stylistDefs))
-	for _, d := range stylistDefs {
+	out := make([]models.BarberStaff, 0, len(stylistDefs))
+	for i, d := range stylistDefs {
 		var u models.User
 		res := tx.Where("username = ?", d.Username).Limit(1).Find(&u)
 		if res.Error != nil {
@@ -329,7 +332,36 @@ func seedStylists(tx *gorm.DB, st *seed) ([]models.User, error) {
 			}
 			st.stylists++
 		}
-		out = append(out, u)
+
+		staffNo := fmt.Sprintf("SEED-%s", d.Username)
+		var staff models.BarberStaff
+		sres := tx.Where("staff_no = ?", staffNo).Limit(1).Find(&staff)
+		if sres.Error != nil {
+			return nil, sres.Error
+		}
+		if sres.RowsAffected == 0 {
+			userID := u.ID
+			staff = models.BarberStaff{
+				StaffNo:   staffNo,
+				Name:      d.RealName,
+				StaffType: models.StaffTypeBarber,
+				UserID:    &userID,
+				Status:    models.StaffStatusOn,
+				Sort:      i + 1,
+			}
+			if err := tx.Create(&staff).Error; err != nil {
+				return nil, err
+			}
+		} else if staff.UserID == nil || *staff.UserID != u.ID {
+			// -force 会重建示例用户（user.id 变化），保持员工关联指向现有账号。
+			userID := u.ID
+			if err := tx.Model(&models.BarberStaff{}).Where("id = ?", staff.ID).
+				Update("user_id", userID).Error; err != nil {
+				return nil, err
+			}
+			staff.UserID = &userID
+		}
+		out = append(out, staff)
 	}
 	return out, nil
 }
@@ -406,7 +438,7 @@ func seedMembers(tx *gorm.DB, accounts []models.BarberAccount, today time.Time, 
 
 // seeds 之后写业务：订单、充值、流水、理发记录。
 func seedBusiness(tx *gorm.DB, rnd *rand.Rand, today time.Time, accounts []models.BarberAccount,
-	members []models.BarberMember, items []models.BarberServiceItem, stylists []models.User, st *seed) error {
+	members []models.BarberMember, items []models.BarberServiceItem, stylists []models.BarberStaff, st *seed) error {
 
 	byCat := map[string][]models.BarberServiceItem{}
 	for _, it := range items {
@@ -680,7 +712,7 @@ func doRecharge(tx *gorm.DB, today time.Time, accounts []models.BarberAccount,
 
 // doOrder 写订单 + 明细 + 支付 + 退款 + 流水 + 理发记录。
 func doOrder(tx *gorm.DB, rnd *rand.Rand, p *orderPlan, accounts []models.BarberAccount,
-	members []models.BarberMember, stylists []models.User, state map[uint]*acctState,
+	members []models.BarberMember, stylists []models.BarberStaff, state map[uint]*acctState,
 	seqByDay map[string]int64, st *seed) error {
 
 	m := members[p.MemberIdx]
@@ -703,13 +735,13 @@ func doOrder(tx *gorm.DB, rnd *rand.Rand, p *orderPlan, accounts []models.Barber
 	if p.PartRefund > 0 {
 		status = models.OrderStatusPartialRefund
 	}
-	stylist := pickStylist(rnd, stylists)
+	staff := pickStylist(rnd, stylists)
 
 	order := models.BarberOrder{
 		OrderNo:         no,
 		MemberID:        m.ID,
 		AccountID:       acc.ID,
-		StylistID:       stylist.ID,
+		StylistID:       staff.ID,
 		OrderSource:     models.OrderSourceWalkIn,
 		ReceivableCents: total,
 		DiscountCents:   0,
@@ -871,7 +903,7 @@ func doOrder(tx *gorm.DB, rnd *rand.Rand, p *orderPlan, accounts []models.Barber
 			AccountID:       acc.ID,
 			OrderID:         order.ID,
 			ServiceDate:     at,
-			StylistID:       stylist.ID,
+			StylistID:       staff.ID,
 			ServiceItemIDs:  string(raw),
 			StyleTags:       string(tags),
 			DurationMinutes: dur,
@@ -1103,7 +1135,7 @@ func pickPayMethod(rnd *rand.Rand) int {
 	}
 }
 
-func pickStylist(rnd *rand.Rand, stylists []models.User) models.User {
+func pickStylist(rnd *rand.Rand, stylists []models.BarberStaff) models.BarberStaff {
 	total := 0
 	for _, s := range stylistDefs {
 		total += s.Weight

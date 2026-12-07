@@ -396,3 +396,148 @@ func Test_DataScopeResolveRoleStatusIgnored(t *testing.T) {
 	}
 	assertSameIDSet(t, "禁用角色仍按规则解析", scope.DeptIDs, []uint{d1.ID})
 }
+
+// setupDataScopeStaff 给 self 分流用例补建 barber_staff 表
+// （setupTestDB 的迁移清单不含第 1 批新增的员工表）。
+func setupDataScopeStaff(t *testing.T) {
+	t.Helper()
+	if err := database.DB.AutoMigrate(&models.BarberStaff{}); err != nil {
+		t.Fatalf("迁移 barber_staff 失败: %v", err)
+	}
+}
+
+// mustCreateDataScopeStaff 建员工；userID 为 nil 表示未关联账号。
+func mustCreateDataScopeStaff(t *testing.T, name string, userID *uint, status int) models.BarberStaff {
+	t.Helper()
+	staff := models.BarberStaff{
+		StaffNo: "DS-" + name, Name: name, StaffType: models.StaffTypeBarber,
+		UserID: userID, Status: status, Sort: 1,
+	}
+	if err := database.DB.Create(&staff).Error; err != nil {
+		t.Fatalf("创建员工 %s 失败: %v", name, err)
+	}
+	// Status=0 是零值，Create 会跳过并落库 default:1；用显式 Update 强制写成停用态。
+	if err := database.DB.Model(&models.BarberStaff{}).Where("id = ?", staff.ID).
+		Update("status", status).Error; err != nil {
+		t.Fatalf("设置员工 %s 状态失败: %v", name, err)
+	}
+	staff.Status = status
+	return staff
+}
+
+// bindSelfRole 建角色、绑定用户并写 self 规则（四个用例的共同前置）。
+func bindSelfRole(t *testing.T, userID uint, roleCode string) {
+	t.Helper()
+	role := mustCreateRole(t, roleCode)
+	bindUserRole(t, userID, role.ID)
+	if err := SetRoleDataScope(role.ID, models.DataScopeSelf, nil); err != nil {
+		t.Fatalf("写入 self 规则失败: %v", err)
+	}
+}
+
+// Test_DataScopeResolveSelfUsesStaffIDForOrders 订单 self 档取关联启用员工的 staff.id，
+// 停用员工不参与；绝不再返回 user.id。
+func Test_DataScopeResolveSelfUsesStaffIDForOrders(t *testing.T) {
+	setupTestDB(t)
+	setupDataScopeStaff(t)
+
+	user := mustCreateUser(t, "ds-orders", 0)
+	other := mustCreateUser(t, "ds-orders-other", 0)
+	bindSelfRole(t, user.ID, "role-orders-self")
+	// user_id 唯一：一个账号最多一名员工，故用「别人的员工 + 未关联员工」做干扰项。
+	mustCreateDataScopeStaff(t, "orders-unlinked", nil, models.StaffStatusOn)
+	otherID := other.ID
+	mustCreateDataScopeStaff(t, "orders-other", &otherID, models.StaffStatusOn)
+	uid := user.ID
+	active := mustCreateDataScopeStaff(t, "orders-on", &uid, models.StaffStatusOn)
+
+	scope, err := ResolveDataScope(user.ID, false, "orders")
+	if err != nil {
+		t.Fatalf("ResolveDataScope 失败: %v", err)
+	}
+	if scope.All || scope.SelfID != active.ID {
+		t.Fatalf("orders self 应取启用员工 %d，实际 %+v", active.ID, scope)
+	}
+	if scope.SelfID == user.ID {
+		t.Fatalf("orders self 不得再回退 user.id=%d", user.ID)
+	}
+}
+
+// Test_DataScopeResolveSelfUsesStaffIDForHaircutRecords 理发记录同样按 staff.id，
+// 且只取当前用户关联的员工（别的用户关联员工不得串入）。
+func Test_DataScopeResolveSelfUsesStaffIDForHaircutRecords(t *testing.T) {
+	setupTestDB(t)
+	setupDataScopeStaff(t)
+
+	user := mustCreateUser(t, "ds-haircut", 0)
+	other := mustCreateUser(t, "ds-haircut-other", 0)
+	bindSelfRole(t, user.ID, "role-haircut-self")
+	otherID := other.ID
+	mustCreateDataScopeStaff(t, "haircut-other", &otherID, models.StaffStatusOn)
+	uid := user.ID
+	mine := mustCreateDataScopeStaff(t, "haircut-mine", &uid, models.StaffStatusOn)
+
+	scope, err := ResolveDataScope(user.ID, false, "haircut_records")
+	if err != nil {
+		t.Fatalf("ResolveDataScope 失败: %v", err)
+	}
+	if scope.All || scope.SelfID != mine.ID {
+		t.Fatalf("haircut_records self 应取员工 %d，实际 %+v", mine.ID, scope)
+	}
+}
+
+// Test_DataScopeResolveSelfStillUsesUserIDForOtherResources 非白名单资源的 self
+// 仍等于 user.id——充值 / 次卡 / 积分 / 导入批次的 owner 列是 operator_id。
+func Test_DataScopeResolveSelfStillUsesUserIDForOtherResources(t *testing.T) {
+	setupTestDB(t)
+	setupDataScopeStaff(t)
+
+	user := mustCreateUser(t, "ds-other-res", 0)
+	bindSelfRole(t, user.ID, "role-other-res-self")
+	uid := user.ID
+	mustCreateDataScopeStaff(t, "other-res-linked", &uid, models.StaffStatusOn)
+
+	for _, resource := range []string{"users", "recharges", "cards", "points_ledgers", "import_batches"} {
+		scope, err := ResolveDataScope(user.ID, false, resource)
+		if err != nil {
+			t.Fatalf("资源 %s 的 ResolveDataScope 失败: %v", resource, err)
+		}
+		if scope.All || scope.SelfID != user.ID {
+			t.Errorf("资源 %s 的 self 应仍为 user.id=%d（即使已关联员工 %d），实际 %+v",
+				resource, user.ID, uid, scope)
+		}
+	}
+}
+
+// Test_DataScopeResolveSelfEmptyWhenNoActiveStaff 查不到启用员工时 SelfID=0
+// （fail-closed：ApplyDataScope 产出 1 = 0），不回退 user.id。
+func Test_DataScopeResolveSelfEmptyWhenNoActiveStaff(t *testing.T) {
+	setupTestDB(t)
+	setupDataScopeStaff(t)
+
+	user := mustCreateUser(t, "ds-no-staff", 0)
+	other := mustCreateUser(t, "ds-no-staff-other", 0)
+	bindSelfRole(t, user.ID, "role-no-staff-self")
+
+	scope, err := ResolveDataScope(user.ID, false, "orders")
+	if err != nil {
+		t.Fatalf("ResolveDataScope 失败: %v", err)
+	}
+	if scope.All || scope.SelfID != 0 {
+		t.Fatalf("无员工时 self 应为 0（空集），实际 %+v", scope)
+	}
+
+	// 别人的启用员工 + 本人的停用员工都不算命中。
+	otherID := other.ID
+	mustCreateDataScopeStaff(t, "no-staff-other", &otherID, models.StaffStatusOn)
+	uid := user.ID
+	mustCreateDataScopeStaff(t, "no-staff-off", &uid, models.StaffStatusOff)
+
+	scope, err = ResolveDataScope(user.ID, false, "haircut_records")
+	if err != nil {
+		t.Fatalf("ResolveDataScope 失败: %v", err)
+	}
+	if scope.All || scope.SelfID != 0 {
+		t.Fatalf("无启用员工时 self 应为 0（空集），实际 %+v", scope)
+	}
+}

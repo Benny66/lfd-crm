@@ -71,6 +71,10 @@ func Init() {
 		DB.Exec("PRAGMA foreign_keys=OFF;")
 	}
 
+	// 历史 stylist_id 迁移闸门（design D3）：表不存在意味着首次从旧版本升级。
+	// MUST 在 AutoMigrate 之前取值——建表之后闸门将永远是 false，迁移不会执行。
+	needsMigration := !DB.Migrator().HasTable(&models.BarberStaff{})
+
 	// 自动迁移建表（系统管理五件套相关表）
 	err = DB.AutoMigrate(
 		// 【gen:migrate】
@@ -80,6 +84,8 @@ func Init() {
 		&models.BarberMemberPreference{},
 		&models.BarberConsentLog{},
 		&models.BarberServiceItem{},
+		// 通用员工表（openspec/changes/add-stylist-management）
+		&models.BarberStaff{},
 		&models.BarberStoreConfig{},
 		&models.BarberPointsRule{},
 		&models.BarberOrder{},
@@ -146,10 +152,20 @@ func Init() {
 		DB.Exec("PRAGMA foreign_keys=ON;")
 	}
 
+	// 一次性历史迁移：仅在首次升级（barber_staff 原本不存在）时执行。
+	// 建表之后、对外服务之前；失败直接终止启动，避免带着错位的 stylist_id 运行。
+	if needsMigration {
+		if err := migrateStylistIDsToStaff(); err != nil {
+			log.Fatalf("历史发型师 ID 迁移失败: %v", err)
+		}
+	}
+
 	log.Printf("数据库初始化成功，所有表已自动创建（类型: %s）", dbType)
 
 	// 初始化基础数据
 	initBaseData()
+	// 系统默认服务项目：按 name 幂等写入，已存在的整行跳过（不覆盖店长改动）
+	seedDefaultServiceItems()
 }
 
 // initBaseData 初始化基础数据（管理员账号、默认角色、权限、字典）
@@ -264,6 +280,10 @@ func initBaseData() {
 		{Name: "删除与恢复理发记录", Code: "haircut_records:delete", Type: "api", Status: 1},
 		// 统计报表（openspec/changes/barber-reports）
 		{Name: "查看统计报表", Code: "reports:view", Type: "api", Status: 1},
+		// 通用员工管理（openspec/changes/add-stylist-management）
+		// Sort 不写死：syncPermissions 按表内最大值递增。
+		{Name: "查看员工", Code: "staff:view", Type: "api", Status: 1},
+		{Name: "编辑员工", Code: "staff:edit", Type: "api", Status: 1},
 	}
 	syncPermissions(permissions)
 
@@ -285,6 +305,10 @@ func initBaseData() {
 		}
 		DB.Create(&dictItems)
 	}
+
+	// 会员偏好标签的五类字典种子。独立于上面的通用字典 seed：后者用
+	// 「DictType 整表 Count == 0」守卫，已有 user_status 等字典的库补不上新标签。
+	initMemberPreferenceDictTags()
 
 	// 为超级管理员角色分配所有权限（幂等：新增权限码自动纳入，使权限管理界面完整可见）
 	var adminRole models.Role
@@ -386,6 +410,79 @@ func syncRolePermissions(roleID uint, permissions []models.Permission) {
 		}
 		if err := DB.Create(&models.RolePermission{RoleID: roleID, PermissionID: perm.ID}).Error; err != nil {
 			log.Printf("分配角色权限失败 role=%d perm=%s: %v", roleID, perm.Code, err)
+		}
+	}
+}
+
+// memberPreferenceTagDef 一类偏好标签的字典种子定义。
+// values 的顺序即清单顺序，决定 DictItem.Sort（1..8）；文本同时作为 label 与 value。
+type memberPreferenceTagDef struct {
+	name   string
+	code   string
+	values []string
+}
+
+// memberPreferenceTagDefs 五类会员偏好标签的已确认默认清单（共 40 项）。
+var memberPreferenceTagDefs = []memberPreferenceTagDef{
+	{name: "发型标签", code: "hairstyle_tags", values: []string{
+		"短发", "长发", "中长发", "刘海", "卷发", "寸头", "锁骨发", "蓬松感",
+	}},
+	{name: "染发标签", code: "color_tags", values: []string{
+		"黑色", "深棕", "栗色", "亚麻色", "金色", "灰色", "酒红", "挑染",
+	}},
+	{name: "禁忌标签", code: "taboo_tags", values: []string{
+		"头皮敏感", "染膏过敏", "孕期哺乳期", "不做漂染", "不剪短", "忌含氨染膏", "气味敏感", "忌拉扯",
+	}},
+	{name: "时间偏好", code: "time_prefs", values: []string{
+		"工作日白天", "工作日晚间", "周末", "上午", "下午", "晚上", "需预约", "不赶时间",
+	}},
+	{name: "服务偏好", code: "service_prefs", values: []string{
+		"安静不闲聊", "喜欢聊天", "指定发型师", "拒绝推销", "慢一点", "快一点", "重造型", "只洗剪",
+	}},
+}
+
+// initMemberPreferenceDictTags 按 code 幂等补齐五类偏好标签的字典类型与默认项。
+//
+// 刻意不使用通用字典 seed 的「DictType 整表 Count == 0」守卫：已有 user_status 等
+// 字典的升级库同样需要补种。判重分两层——类型按 code，默认项按 (dict_type_id, value)。
+// 已存在的类型与项整条跳过，不回写 status/sort/label，保住店员在字典页的改动。
+func initMemberPreferenceDictTags() {
+	for idx, def := range memberPreferenceTagDefs {
+		var dictType models.DictType
+		if err := DB.Where("code = ?", def.code).First(&dictType).Error; err != nil {
+			dictType = models.DictType{
+				Name:        def.name,
+				Code:        def.code,
+				Description: "会员偏好标签：" + def.name,
+				Status:      1,
+				Sort:        idx + 1,
+			}
+			if createErr := DB.Create(&dictType).Error; createErr != nil {
+				log.Printf("初始化偏好标签字典类型失败 %s: %v", def.code, createErr)
+				continue
+			}
+		}
+
+		for i, value := range def.values {
+			var count int64
+			if err := DB.Model(&models.DictItem{}).
+				Where("dict_type_id = ? AND value = ?", dictType.ID, value).Count(&count).Error; err != nil {
+				log.Printf("判重偏好标签字典项失败 %s/%s: %v", def.code, value, err)
+				continue
+			}
+			if count > 0 {
+				continue
+			}
+			item := models.DictItem{
+				DictTypeID: dictType.ID,
+				Label:      value,
+				Value:      value,
+				Sort:       i + 1,
+				Status:     1,
+			}
+			if err := DB.Create(&item).Error; err != nil {
+				log.Printf("初始化偏好标签字典项失败 %s/%s: %v", def.code, value, err)
+			}
 		}
 	}
 }

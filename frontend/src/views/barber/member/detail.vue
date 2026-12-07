@@ -56,7 +56,31 @@
               </el-select>
             </el-form-item>
             <el-form-item label="头像">
-              <el-input v-model="baseForm.avatar" placeholder="图片地址" />
+              <div class="avatar-editor">
+                <img
+                  v-if="baseForm.avatar"
+                  class="avatar-preview"
+                  :src="baseForm.avatar"
+                  alt="头像预览"
+                />
+                <el-avatar v-else :size="64">{{ (baseForm.name || '?').slice(0, 1) }}</el-avatar>
+                <div v-if="appStore.hasPermission('members:edit')" class="avatar-actions">
+                  <el-upload
+                    :show-file-list="false"
+                    accept="image/jpeg,image/png,image/webp"
+                    :before-upload="beforeAvatarUpload"
+                    :http-request="handleAvatarUpload"
+                  >
+                    <el-button size="small" type="primary">
+                      {{ baseForm.avatar ? '更换头像' : '上传头像' }}
+                    </el-button>
+                  </el-upload>
+                  <el-button v-if="baseForm.avatar" size="small" plain type="danger" @click="removeAvatar">
+                    移除
+                  </el-button>
+                  <span class="avatar-tip">jpg/png/webp，不超过 5MB；点「保存资料」后生效</span>
+                </div>
+              </div>
             </el-form-item>
             <el-form-item label="微信号">
               <el-input v-model="baseForm.wechat" />
@@ -93,7 +117,12 @@
           />
           <el-form :model="prefForm" label-width="110px" style="max-width: 560px">
             <el-form-item label="发型标签">
-              <el-select v-model="prefForm.hairstyle_tags" multiple filterable allow-create default-first-option style="width: 100%" />
+              <div class="tag-field">
+                <el-select v-model="prefForm.hairstyle_tags" multiple filterable allow-create default-first-option style="flex: 1">
+                  <el-option v-for="o in hairstyleTagOptions" :key="o.id" :label="o.label" :value="o.label" />
+                </el-select>
+                <el-link v-if="appStore.hasPermission('dict:create')" type="primary" :underline="false" @click="goAddTag('hairstyle_tags')">新增标签</el-link>
+              </div>
             </el-form-item>
             <el-form-item label="长度偏好">
               <el-select v-model="prefForm.length_pref" style="width: 100%">
@@ -101,22 +130,42 @@
               </el-select>
             </el-form-item>
             <el-form-item label="染发标签">
-              <el-select v-model="prefForm.color_tags" multiple filterable allow-create default-first-option style="width: 100%" />
+              <div class="tag-field">
+                <el-select v-model="prefForm.color_tags" multiple filterable allow-create default-first-option style="flex: 1">
+                  <el-option v-for="o in colorTagOptions" :key="o.id" :label="o.label" :value="o.label" />
+                </el-select>
+                <el-link v-if="appStore.hasPermission('dict:create')" type="primary" :underline="false" @click="goAddTag('color_tags')">新增标签</el-link>
+              </div>
             </el-form-item>
             <el-form-item label="染发备注">
               <el-input v-model="prefForm.color_note" />
             </el-form-item>
             <el-form-item label="禁忌标签">
-              <el-select v-model="prefForm.taboo_tags" multiple filterable allow-create default-first-option style="width: 100%" />
+              <div class="tag-field">
+                <el-select v-model="prefForm.taboo_tags" multiple filterable allow-create default-first-option style="flex: 1">
+                  <el-option v-for="o in tabooTagOptions" :key="o.id" :label="o.label" :value="o.label" />
+                </el-select>
+                <el-link v-if="appStore.hasPermission('dict:create')" type="primary" :underline="false" @click="goAddTag('taboo_tags')">新增标签</el-link>
+              </div>
             </el-form-item>
             <el-form-item label="偏好店员ID">
               <el-input-number v-model="prefForm.preferred_staff_id" :min="0" />
             </el-form-item>
             <el-form-item label="时间偏好">
-              <el-select v-model="prefForm.time_prefs" multiple filterable allow-create default-first-option style="width: 100%" />
+              <div class="tag-field">
+                <el-select v-model="prefForm.time_prefs" multiple filterable allow-create default-first-option style="flex: 1">
+                  <el-option v-for="o in timePrefOptions" :key="o.id" :label="o.label" :value="o.label" />
+                </el-select>
+                <el-link v-if="appStore.hasPermission('dict:create')" type="primary" :underline="false" @click="goAddTag('time_prefs')">新增标签</el-link>
+              </div>
             </el-form-item>
             <el-form-item label="服务偏好">
-              <el-select v-model="prefForm.service_prefs" multiple filterable allow-create default-first-option style="width: 100%" />
+              <div class="tag-field">
+                <el-select v-model="prefForm.service_prefs" multiple filterable allow-create default-first-option style="flex: 1">
+                  <el-option v-for="o in servicePrefOptions" :key="o.id" :label="o.label" :value="o.label" />
+                </el-select>
+                <el-link v-if="appStore.hasPermission('dict:create')" type="primary" :underline="false" @click="goAddTag('service_prefs')">新增标签</el-link>
+              </div>
             </el-form-item>
             <el-form-item label="备注">
               <el-input v-model="prefForm.note" type="textarea" :rows="2" />
@@ -261,8 +310,10 @@ import {
   getBarberOrder,
   getBarberOrderList,
   getBarberPointsLedgerList,
+  getDictItemsByCode,
   saveBarberPreference,
   updateBarberMember,
+  uploadMemberAvatar,
 } from '@/api'
 import { fmtTime, CONSENT_TYPE_OPTIONS, LENGTH_PREF_OPTIONS, RELATION_OPTIONS, SOURCE_CHANNEL_OPTIONS, balanceChangeLabel, levelLabel, orderStatusLabel, orderStatusTag, pointsChangeLabel, pointsSourceLabel, relationLabel, toArray, yuan } from '@/utils/barber'
 
@@ -311,6 +362,47 @@ const prefForm = reactive({
   note: '',
 })
 
+// 五个偏好下拉的选项来源：字典公共池按 code 拉取的启用项（种子 label = value）。
+// allow-create 的临时输入只进 prefForm 数组，不回写这些选项/字典池。
+const hairstyleTagOptions = ref([])
+const colorTagOptions = ref([])
+const tabooTagOptions = ref([])
+const timePrefOptions = ref([])
+const servicePrefOptions = ref([])
+
+const PREF_TAG_CODES = {
+  hairstyle: 'hairstyle_tags',
+  color: 'color_tags',
+  taboo: 'taboo_tags',
+  time: 'time_prefs',
+  service: 'service_prefs',
+}
+
+// 并发拉取五个字典类型的启用项。单个失败降级为该下拉的空选项，并只提示一次，
+// 不阻断成员详情渲染（这些选项只影响能否点选默认项，临时输入仍可用）。
+async function fetchPrefTagOptions() {
+  const codes = Object.values(PREF_TAG_CODES)
+  let hasFailure = false
+  const results = await Promise.all(
+    codes.map((code) =>
+      getDictItemsByCode(code)
+        .then((res) => res?.data || [])
+        .catch(() => {
+          hasFailure = true
+          return []
+        })
+    )
+  )
+  hairstyleTagOptions.value = results[0]
+  colorTagOptions.value = results[1]
+  tabooTagOptions.value = results[2]
+  timePrefOptions.value = results[3]
+  servicePrefOptions.value = results[4]
+  if (hasFailure) {
+    ElMessage.warning('部分标签选项加载失败，仍可手动输入标签')
+  }
+}
+
 const consentType = ref(1)
 const consentMethod = ref('口头告知')
 
@@ -349,7 +441,7 @@ async function fetchDetail() {
     member.value.preference = res.data.preference || null
     consents.value = res.data.consents || []
     fillForms()
-    await Promise.all([fetchLedgers(), fetchOrders()])
+    await Promise.all([fetchLedgers(), fetchOrders(), fetchPrefTagOptions()])
   } finally {
     loading.value = false
   }
@@ -413,6 +505,44 @@ function switchMember(id) {
   router.push({ name: 'BarberMemberDetail', params: { id } })
 }
 
+// 新增标签：跳到字典页并带 code 定位到对应字典类型（字典页按 query.code 选中）。
+function goAddTag(code) {
+  router.push({ name: 'SystemDict', query: { code } })
+}
+
+// 前端仅做即时提示，真正的类型/大小判定以服务端 sniffMime 与 5MB 上限为准。
+const avatarMimeTypes = ['image/jpeg', 'image/png', 'image/webp']
+const avatarMaxBytes = 5 * 1024 ** 2
+
+function beforeAvatarUpload(file) {
+  const typeOk = avatarMimeTypes.includes(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name || '')
+  if (!typeOk) {
+    ElMessage.warning('仅支持 jpg/png/webp 格式的头像')
+    return false
+  }
+  if (file.size > avatarMaxBytes) {
+    ElMessage.warning('头像不得超过 5MB')
+    return false
+  }
+  return true
+}
+
+async function handleAvatarUpload({ file, onSuccess, onError }) {
+  try {
+    const res = await uploadMemberAvatar(memberId.value, file)
+    baseForm.avatar = res.data.avatar
+    onSuccess?.(res)
+    ElMessage.success('头像已上传，点「保存资料」后生效')
+  } catch (err) {
+    onError?.(err)
+    // 响应拦截器已提示错误，此处不重复弹窗
+  }
+}
+
+function removeAvatar() {
+  baseForm.avatar = ''
+}
+
 async function submitBase() {
   if (!baseForm.name.trim()) {
     ElMessage.warning('姓名必填')
@@ -434,6 +564,15 @@ async function submitPreference() {
     await saveBarberPreference(memberId.value, { ...prefForm })
     ElMessage.success('偏好已保存')
     fetchDetail()
+  } catch (err) {
+    // 业务码 400 的「需先取得敏感信息单独同意」由请求封装 reject 为带 message 的 Error
+    //（全局已提示一次原因）；这里补一次引导：切到「同意留痕」页补登记 ConsentTypeSensitive。
+    // 其余错误由全局拦截处理，不在此重复弹窗。
+    const msg = err?.message || ''
+    if (msg.includes('需先取得敏感信息单独同意')) {
+      ElMessage.warning('请先登记健康类信息的单独同意，再保存禁忌标签')
+      activeTab.value = 'consent'
+    }
   } finally {
     saving.value = false
   }
@@ -495,6 +634,33 @@ onMounted(fetchDetail)
 }
 .taboo-alert {
   margin-bottom: 16px;
+}
+.tag-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.avatar-editor {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.avatar-preview {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 1px solid #dcdfe6;
+  object-fit: cover;
+}
+.avatar-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.avatar-tip {
+  color: #909399;
+  font-size: 12px;
 }
 .toolbar {
   margin-bottom: 16px;

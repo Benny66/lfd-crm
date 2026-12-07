@@ -1154,24 +1154,55 @@ type OrderListItem struct {
 type Stylist struct {
 	ID       uint   `json:"id"`
 	RealName string `json:"real_name"`
+	Username string `json:"username"`
 }
 
 // StylistUnassigned 历史订单 stylist_id = 0 的展示文案。
 const StylistUnassigned = "未指定"
 
-// GetStylistList 发型师候选列表：只返回启用状态的员工。
+// GetStylistList 发型师候选列表：在岗发型师；关联账号存在时账号也必须启用。
+// 未关联账号（或账号已删除）的员工仍可入选，此时 username 为空，由前端 real_name 展示。
+// JSON 契约保持 id / real_name / username 三个 key 不变。
 func GetStylistList() ([]Stylist, error) {
-	var users []models.User
-	if err := database.DB.Model(&models.User{}).
-		Select("id", "real_name").
-		Where("status = ?", 1).
+	var staffs []models.BarberStaff
+	if err := database.DB.Model(&models.BarberStaff{}).
+		Select("id", "name", "user_id").
+		Where("staff_type = ? AND status = ?", models.StaffTypeBarber, models.StaffStatusOn).
 		Order("id ASC").
-		Find(&users).Error; err != nil {
+		Find(&staffs).Error; err != nil {
 		return nil, err
 	}
-	list := make([]Stylist, 0, len(users))
+
+	userIDs := make([]uint, 0, len(staffs))
+	for _, s := range staffs {
+		if s.UserID != nil && *s.UserID > 0 {
+			userIDs = append(userIDs, *s.UserID)
+		}
+	}
+	var users []models.User
+	if len(userIDs) > 0 {
+		if err := database.DB.Model(&models.User{}).
+			Select("id", "username", "status").Where("id IN ?", userIDs).Find(&users).Error; err != nil {
+			return nil, err
+		}
+	}
+	userByID := make(map[uint]models.User, len(users))
 	for _, u := range users {
-		list = append(list, Stylist{ID: u.ID, RealName: u.RealName})
+		userByID[u.ID] = u
+	}
+
+	list := make([]Stylist, 0, len(staffs))
+	for _, s := range staffs {
+		username := ""
+		if s.UserID != nil {
+			if u, ok := userByID[*s.UserID]; ok {
+				if u.Status != 1 {
+					continue // 关联账号停用 → 不进候选
+				}
+				username = u.Username
+			}
+		}
+		list = append(list, Stylist{ID: s.ID, RealName: s.Name, Username: username})
 	}
 	return list, nil
 }
@@ -1263,20 +1294,10 @@ func stylistDisplayName(id uint, names map[uint]string) string {
 	return StylistUnassigned
 }
 
+// lookupUserNames 保留旧调用点名称：按 staff.id 批量取展示名（design D5），
+// 不再是「按 user.id 取 real_name」。
 func lookupUserNames(ids []uint) map[uint]string {
-	result := make(map[uint]string, len(ids))
-	if len(ids) == 0 {
-		return result
-	}
-	var users []models.User
-	if err := database.DB.Model(&models.User{}).Select("id", "real_name").
-		Where("id IN ?", ids).Find(&users).Error; err != nil {
-		return result
-	}
-	for _, u := range users {
-		result[u.ID] = u.RealName
-	}
-	return result
+	return GetStaffDisplayNames(ids)
 }
 
 func lookupMemberNames(ids []uint) map[uint]string {

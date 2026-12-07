@@ -82,9 +82,10 @@
           </template>
         </el-table-column>
         <el-table-column prop="paid_at" label="支付时间" width="170" :formatter="(r) => fmtTime(r.paid_at)" />
-        <el-table-column label="操作" width="100" fixed="right">
+        <el-table-column label="操作" width="170" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row.id)">详情</el-button>
+            <el-button link type="primary" @click="router.push({ name: 'BarberConsume', query: { order_id: row.id } })">编辑消费</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -271,6 +272,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAppStore } from '@/stores/app'
+import { useRouter } from 'vue-router'
 import {
   exportBarberOrders,
   getBarberOrder,
@@ -282,6 +284,7 @@ import {
 import { fmtTime, ORDER_STATUS_OPTIONS, PAY_METHOD_OPTIONS, balanceChangeLabel, orderSourceLabel, orderStatusLabel, orderStatusTag, payMethodLabel, pointsChangeLabel, toCents, yuan } from '@/utils/barber'
 
 const appStore = useAppStore()
+const router = useRouter()
 
 // 退款方式文案（与后端 models.RefundMode* 对齐）
 const REFUND_MODE_LABELS = { 1: '按明细行', 2: '按金额', 3: '整单' }

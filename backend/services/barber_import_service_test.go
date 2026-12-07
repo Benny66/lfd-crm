@@ -496,6 +496,52 @@ func Test_GetImportBatchList_DescAndScope(t *testing.T) {
 	}
 }
 
+// Test_GetImportBatchList_ExcludesMemberImportBatches
+// 存量储值导入批次列表 MUST NOT 混入客户档案导入批次（biz_type 判别）。
+func Test_GetImportBatchList_ExcludesMemberImportBatches(t *testing.T) {
+	setupBarberTestDB(t)
+
+	storedBatches := []models.BarberImportBatch{
+		{
+			BatchNo:    "IMP20260101000001",
+			FileName:   "stored.csv",
+			FileHash:   strings.Repeat("a", 64),
+			TotalRows:  1,
+			Status:     models.ImportStatusPreview,
+			BizType:    models.ImportBizTypeStoredValue,
+			OperatorID: 1,
+		},
+		{
+			BatchNo:    "IMP20260101000002",
+			FileName:   "member.xlsx",
+			FileHash:   strings.Repeat("b", 64),
+			TotalRows:  1,
+			Status:     models.ImportStatusPreview,
+			BizType:    models.ImportBizTypeMember,
+			OperatorID: 1,
+		},
+	}
+	for i := range storedBatches {
+		if err := database.DB.Create(&storedBatches[i]).Error; err != nil {
+			t.Fatalf("造批次失败: %v", err)
+		}
+	}
+
+	list, total, err := GetImportBatchList(1, 10, &models.DataScope{All: true})
+	if err != nil {
+		t.Fatalf("查询失败: %v", err)
+	}
+	if total != 1 || len(list) != 1 {
+		t.Fatalf("列表只应含 1 个存量储值导入批次，实际 total=%d len=%d", total, len(list))
+	}
+	if list[0].BatchNo != "IMP20260101000001" {
+		t.Fatalf("列表只应含存量储值导入批次，实际 %q", list[0].BatchNo)
+	}
+	if list[0].BizType != models.ImportBizTypeStoredValue {
+		t.Fatalf("返回批次的 biz_type 应为 0，实际 %d", list[0].BizType)
+	}
+}
+
 // Test_GetImportBatchDetail 批次详情含逐行结果。
 func Test_GetImportBatchDetail(t *testing.T) {
 	setupBarberTestDB(t)

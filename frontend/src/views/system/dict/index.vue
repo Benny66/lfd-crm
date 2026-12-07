@@ -147,6 +147,7 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Edit, Delete } from '@element-plus/icons-vue'
 import {
@@ -181,6 +182,8 @@ const itemForm = reactive({ id: null, label: '', value: '', sort: 0, remark: '' 
 const submitting = ref(false)
 const uploading = ref(false)
 
+const route = useRoute()
+
 // ==================== 左栏逻辑 ====================
 async function fetchTypes() {
   typeLoading.value = true
@@ -188,6 +191,28 @@ async function fetchTypes() {
     const res = await getDictTypeList(typeQuery)
     typeList.value = res.data.list
     typeTotal.value = res.data.total
+
+    // 从成员详情「新增标签」跳转过来时带 code query：定位并选中对应字典类型。
+    // 边界：typeList 是按 typeQuery 分页的当前页，目标 code 可能不在本页；此时
+    // 不把「不在当前页」误判为「不存在」——用 keyword 精确再查一次（现有 API 能力，
+    // 不新增接口），仍无匹配才回退首条默认选中。
+    const targetCode = (route.query.code || '').toString()
+    if (targetCode && !currentTypeId.value) {
+      let target = typeList.value.find((t) => t.code === targetCode)
+      if (!target) {
+        try {
+          const exact = await getDictTypeList({ page: 1, page_size: 100, keyword: targetCode })
+          target = (exact.data.list || []).find((t) => t.code === targetCode)
+        } catch (_) {
+          // 定位查询失败时保持既有默认行为，不阻断字典页渲染
+        }
+      }
+      if (target) {
+        handleTypeRowClick(target)
+        return
+      }
+    }
+
     // 首次加载自动选中第一个字典类型，让右栏默认有内容而非空态
     // （删除当前选中类型后也会复位后重新选中第一条，行为一致）
     if (!currentTypeId.value && typeList.value.length > 0) {

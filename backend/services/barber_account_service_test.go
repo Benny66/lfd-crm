@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
@@ -518,6 +519,164 @@ func Test_WriteBarberAuditLog(t *testing.T) {
 	}
 }
 
+// Test_CreateAccountWithMember_PhoneFormat 手机号格式判定的五类输入。
+//
+// 前三类（8 位纯数字 / 10 位纯数字 / 含字母）正是旧守卫 `len(req.Phone) == 11`
+// 的绕过路径：原始串长度不为 11 时旧条件短路为 false 直接放行入库。
+// 判定改为基于归一化值后这四类 MUST 全部被拒且不写库，第五类（含空格）MUST 放行。
+func Test_CreateAccountWithMember_PhoneFormat(t *testing.T) {
+	setupBarberTestDB(t)
+
+	rejected := []struct {
+		name  string
+		phone string
+	}{
+		{"8位纯数字", "13800000"},
+		{"10位纯数字", "1353535333"},
+		{"含字母", "138abc"},
+		{"11位非大陆", "12345678901"},
+	}
+	for _, c := range rejected {
+		_, _, err := CreateAccountWithMember(CreateAccountWithMemberInput{
+			Phone: c.phone, MemberName: "王姐", OperatorID: 1,
+		})
+		if err == nil {
+			t.Fatalf("%s：手机号 %q MUST 被拒绝", c.name, c.phone)
+		}
+		if err.Error() != "请输入 11 位手机号" {
+			t.Fatalf("%s：错误文案应为「请输入 11 位手机号」，实际 %q", c.name, err.Error())
+		}
+
+		var accountCount, memberCount int64
+		if err := database.DB.Model(&models.BarberAccount{}).Count(&accountCount).Error; err != nil {
+			t.Fatalf("%s：统计账户数失败: %v", c.name, err)
+		}
+		if err := database.DB.Model(&models.BarberMember{}).Count(&memberCount).Error; err != nil {
+			t.Fatalf("%s：统计成员数失败: %v", c.name, err)
+		}
+		if accountCount != 0 || memberCount != 0 {
+			t.Fatalf("%s：被拒绝的登记 MUST NOT 写库，实际账户 %d 条、成员 %d 条",
+				c.name, accountCount, memberCount)
+		}
+	}
+
+	// 第五类：原始串含空格，归一化后为合法 11 位 → MUST 放行并以归一化值落库。
+	acc, mem, err := CreateAccountWithMember(CreateAccountWithMemberInput{
+		Phone: "138 0000 0000", MemberName: "王姐", OperatorID: 1,
+	})
+	if err != nil {
+		t.Fatalf("归一化后合法（含空格）的手机号 MUST 放行: %v", err)
+	}
+	if acc.Phone != "13800000000" {
+		t.Fatalf("账户应以归一化值落库，实际 %q", acc.Phone)
+	}
+
+	var stored models.BarberAccount
+	if err := database.DB.First(&stored, acc.ID).Error; err != nil {
+		t.Fatalf("回查账户失败: %v", err)
+	}
+	if stored.Phone != "13800000000" {
+		t.Fatalf("库中手机号应为归一化后的 13800000000，实际 %q", stored.Phone)
+	}
+	if mem.AccountID != acc.ID {
+		t.Fatalf("首位成员应挂在新建账户下，实际 account_id=%d", mem.AccountID)
+	}
+}
+
+// Test_LegacyShortPhoneAccountReadable 存量非 11 位（10 位纯数字）账户不受格式强制影响。
+//
+// 存量号直接落库（模拟格式强制上线前的老数据），断言查档、成员详情、按后四位检索、
+// 新增家庭成员、编辑成员姓名与备注五条路径全部可用，且不被清洗。
+func Test_LegacyShortPhoneAccountReadable(t *testing.T) {
+	setupBarberTestDB(t)
+
+	const legacyPhone = "1380000000" // 10 位纯数字，旧守卫的典型产物
+
+	account := models.BarberAccount{
+		Phone:  legacyPhone,
+		Title:  "存量客户",
+		Level:  models.MemberLevelNormal,
+		Status: models.AccountStatusNormal,
+	}
+	if err := database.DB.Create(&account).Error; err != nil {
+		t.Fatalf("插入存量账户失败: %v", err)
+	}
+	member := models.BarberMember{
+		AccountID:    account.ID,
+		Name:         "老王",
+		Relation:     models.MemberRelationSelf,
+		FirstVisitAt: time.Now(),
+		Status:       models.MemberStatusNormal,
+	}
+	if err := database.DB.Create(&member).Error; err != nil {
+		t.Fatalf("插入存量成员失败: %v", err)
+	}
+
+	// ① 账户详情：可查，手机号仍脱敏
+	brief, err := GetAccount(account.ID)
+	if err != nil {
+		t.Fatalf("存量账户 MUST 可查详情: %v", err)
+	}
+	if brief.ID != account.ID {
+		t.Fatalf("详情应返回该账户，实际 id=%d", brief.ID)
+	}
+	if brief.PhoneMasked == legacyPhone {
+		t.Fatal("详情中的手机号必须脱敏")
+	}
+
+	// ② 成员详情：可查
+	detail, err := GetMemberDetail(member.ID)
+	if err != nil {
+		t.Fatalf("存量账户的成员 MUST 可查详情: %v", err)
+	}
+	if detail.Account.ID != account.ID || detail.Member.Name != "老王" {
+		t.Fatalf("详情内容不正确: account=%+v member=%+v", detail.Account, detail.Member)
+	}
+
+	// ③ 列表按后四位检索：存量号仍可被检出
+	list, total, err := GetMemberList(1, 10, MemberListFilter{PhoneLastFour: "0000"})
+	if err != nil {
+		t.Fatalf("按后四位检索存量账户失败: %v", err)
+	}
+	if total != 1 || len(list) != 1 || list[0].ID != member.ID {
+		t.Fatalf("按后四位应命中存量成员，实际 total=%d list=%+v", total, list)
+	}
+
+	// ④ 新增家庭成员：不受该手机号格式影响（POST /members 不接收手机号）
+	family, _, err := CreateMember(CreateMemberInput{
+		AccountID: account.ID, Name: "小王", Relation: models.MemberRelationChild, OperatorID: 1,
+	})
+	if err != nil {
+		t.Fatalf("存量账户 MUST 可新增家庭成员: %v", err)
+	}
+	if family.AccountID != account.ID {
+		t.Fatalf("新成员应挂在存量账户下，实际 account_id=%d", family.AccountID)
+	}
+
+	// ⑤ 编辑成员姓名与备注：不受影响
+	newName := "老王（改名）"
+	newRemark := "存量客户，长期未到店"
+	if err := UpdateMember(member.ID, UpdateMemberInput{Name: &newName, Remark: &newRemark}); err != nil {
+		t.Fatalf("存量账户成员 MUST 可编辑姓名与备注: %v", err)
+	}
+	var updated models.BarberMember
+	if err := database.DB.First(&updated, member.ID).Error; err != nil {
+		t.Fatalf("回查成员失败: %v", err)
+	}
+	if updated.Name != newName || updated.Remark != newRemark {
+		t.Fatalf("成员资料未更新，实际 name=%q remark=%q", updated.Name, updated.Remark)
+	}
+
+	// 存量号 MUST NOT 被清洗
+	var storedAccount models.BarberAccount
+	if err := database.DB.First(&storedAccount, account.ID).Error; err != nil {
+		t.Fatalf("回查账户失败: %v", err)
+	}
+	if storedAccount.Phone != legacyPhone {
+		t.Fatalf("存量手机号 MUST NOT 被清洗，实际 %q", storedAccount.Phone)
+	}
+}
+
 // Test_GetMemberDetail_PreferenceTagsAreArrays 偏好标签出参必须是数组而非 JSON 字符串：
 // 保存接口收数组、页面按数组渲染，出参若回传字符串会让前端 .join() 崩溃（实机走查发现）。
 func Test_GetMemberDetail_PreferenceTagsAreArrays(t *testing.T) {
@@ -550,5 +709,157 @@ func Test_GetMemberDetail_PreferenceTagsAreArrays(t *testing.T) {
 	}
 	if len(detail.Preference.HairstyleTags) != 2 {
 		t.Fatalf("发型标签应还原为 2 项数组，实际 %#v", detail.Preference.HairstyleTags)
+	}
+}
+
+// TestSavePreference_FiveTagFieldsRoundTrip 五类标签（各含默认项与临时输入项）保存后，
+// GetMemberDetail MUST 把五个字段都还原为字符串数组且逐一与提交值相等。
+// 含健康类禁忌，先写 ConsentTypeSensitive 留痕以避免门禁干扰本用例的回读断言。
+func TestSavePreference_FiveTagFieldsRoundTrip(t *testing.T) {
+	setupBarberTestDB(t)
+	acc, mem := mustCreateAccount(t, "13900000088", "五字段回读")
+
+	if err := CreateConsentLog(mem.ID, acc.ID, models.ConsentTypeSensitive, "口头告知", 1); err != nil {
+		t.Fatalf("登记健康类同意失败: %v", err)
+	}
+
+	in := SavePreferenceInput{
+		MemberID:      mem.ID,
+		HairstyleTags: []string{"短发", "特殊卷度"},
+		ColorTags:     []string{"黑色", "雾感茶棕"},
+		TabooTags:     []string{"头皮敏感", "不碰头皮"},
+		TimePrefs:     []string{"周末", "临时有空"},
+		ServicePrefs:  []string{"安静不闲聊", "轻音乐"},
+	}
+	if err := SavePreference(in); err != nil {
+		t.Fatalf("保存五类偏好失败: %v", err)
+	}
+
+	detail, err := GetMemberDetail(mem.ID)
+	if err != nil {
+		t.Fatalf("查详情失败: %v", err)
+	}
+	if detail.Preference == nil {
+		t.Fatal("详情应含偏好")
+	}
+
+	want := map[string][]string{
+		"发型": in.HairstyleTags,
+		"染发": in.ColorTags,
+		"禁忌": in.TabooTags,
+		"时间": in.TimePrefs,
+		"服务": in.ServicePrefs,
+	}
+	got := map[string][]string{
+		"发型": detail.Preference.HairstyleTags,
+		"染发": detail.Preference.ColorTags,
+		"禁忌": detail.Preference.TabooTags,
+		"时间": detail.Preference.TimePrefs,
+		"服务": detail.Preference.ServicePrefs,
+	}
+	for _, field := range []string{"发型", "染发", "禁忌", "时间", "服务"} {
+		w, g := want[field], got[field]
+		if len(g) != len(w) {
+			t.Fatalf("%s标签应还原为 %d 项数组，实际 %d 项: %#v", field, len(w), len(g), g)
+		}
+		for i := range w {
+			if g[i] != w[i] {
+				t.Fatalf("%s标签第 %d 项应为 %q，实际 %q", field, i, w[i], g[i])
+			}
+		}
+	}
+}
+
+// Test_SavePreference_ExtendedHealthTabooNeedsConsent 扩展词表后，「孕期哺乳期」「忌含氨染膏」
+// 这两项清单内健康类禁忌 MUST 走既有敏感同意门禁：无留痕被拒且偏好未写入，补留痕后可保存。
+func Test_SavePreference_ExtendedHealthTabooNeedsConsent(t *testing.T) {
+	setupBarberTestDB(t)
+	acc, mem := mustCreateAccount(t, "13900000099", "扩展健康禁忌")
+
+	for _, tag := range []string{"孕期哺乳期", "忌含氨染膏"} {
+		err := SavePreference(SavePreferenceInput{MemberID: mem.ID, TabooTags: []string{tag}})
+		if err == nil {
+			t.Fatalf("无敏感同意时保存含「%s」的禁忌必须被拒绝", tag)
+		}
+		if err.Error() != "需先取得敏感信息单独同意" {
+			t.Fatalf("「%s」错误文案应为「需先取得敏感信息单独同意」，实际 %q", tag, err.Error())
+		}
+
+		// 被拒时偏好 MUST NOT 写入
+		var count int64
+		database.DB.Model(&models.BarberMemberPreference{}).Where("member_id = ?", mem.ID).Count(&count)
+		if count != 0 {
+			t.Fatalf("「%s」被拒后偏好不得写入，实际 %d 条", tag, count)
+		}
+	}
+
+	// 补一条 consent_type = 2 留痕后，同一标签可保存。
+	if err := CreateConsentLog(mem.ID, acc.ID, models.ConsentTypeSensitive, "口头告知", 1); err != nil {
+		t.Fatalf("登记敏感同意失败: %v", err)
+	}
+	for _, tag := range []string{"孕期哺乳期", "忌含氨染膏"} {
+		if err := SavePreference(SavePreferenceInput{MemberID: mem.ID, TabooTags: []string{tag}}); err != nil {
+			t.Fatalf("已同意后保存含「%s」的禁忌应成功: %v", tag, err)
+		}
+	}
+}
+
+// Test_UpdateMember_WritesAvatar 保存资料时随表单把头像稳定 URL 写入成员。
+func Test_UpdateMember_WritesAvatar(t *testing.T) {
+	setupBarberTestDB(t)
+	_, mem := mustCreateAccount(t, "13900000101", "头像写入")
+
+	const stableURL = "/api/member_avatars/YmFyYmVyX2F2YXRhci9hLnBuZw"
+	avatar := stableURL
+	if err := UpdateMember(mem.ID, UpdateMemberInput{Avatar: &avatar}); err != nil {
+		t.Fatalf("写入头像失败: %v", err)
+	}
+	var updated models.BarberMember
+	if err := database.DB.First(&updated, mem.ID).Error; err != nil {
+		t.Fatalf("回读成员失败: %v", err)
+	}
+	if updated.Avatar != stableURL {
+		t.Fatalf("头像应按传入值写入，期望 %q，实际 %q", stableURL, updated.Avatar)
+	}
+}
+
+// Test_UpdateMember_ClearsAvatarWithEmptyString Avatar 为 nil 表示不改，空串指针表示清空。
+func Test_UpdateMember_ClearsAvatarWithEmptyString(t *testing.T) {
+	setupBarberTestDB(t)
+	_, mem := mustCreateAccount(t, "13900000102", "头像清空")
+
+	const stableURL = "/api/member_avatars/YmFyYmVyX2F2YXRhci9hLnBuZw"
+	avatar := stableURL
+	if err := UpdateMember(mem.ID, UpdateMemberInput{Avatar: &avatar}); err != nil {
+		t.Fatalf("预置头像失败: %v", err)
+	}
+
+	// 未传 Avatar（nil）MUST NOT 改动头像。
+	newName := "改名不清头像"
+	if err := UpdateMember(mem.ID, UpdateMemberInput{Name: &newName}); err != nil {
+		t.Fatalf("仅改名失败: %v", err)
+	}
+	var updated models.BarberMember
+	if err := database.DB.First(&updated, mem.ID).Error; err != nil {
+		t.Fatalf("回读成员失败: %v", err)
+	}
+	if updated.Avatar != stableURL {
+		t.Fatalf("Avatar 为 nil 时不应改动，期望 %q，实际 %q", stableURL, updated.Avatar)
+	}
+	if updated.Name != newName {
+		t.Fatalf("未传 Avatar 时姓名仍应更新，实际 %q", updated.Name)
+	}
+
+	// 传空串指针 MUST 清空头像。
+	empty := ""
+	if err := UpdateMember(mem.ID, UpdateMemberInput{Avatar: &empty}); err != nil {
+		t.Fatalf("清空头像失败: %v", err)
+	}
+	updated = models.BarberMember{}
+	if err := database.DB.First(&updated, mem.ID).Error; err != nil {
+		t.Fatalf("回读成员失败: %v", err)
+	}
+	if updated.Avatar != "" {
+		t.Fatalf("空串应清空头像，实际 %q", updated.Avatar)
 	}
 }

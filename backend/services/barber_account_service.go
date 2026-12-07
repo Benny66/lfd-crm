@@ -130,9 +130,11 @@ func CheckPhoneByPhone(phone string) (*CheckPhoneResult, error) {
 // 手机号唯一性由数据库唯一索引兜底；撞索引时转为明确业务错误，
 // 保证并发提交同一手机号只产生一条账户（spec 场景）。
 func CreateAccountWithMember(in CreateAccountWithMemberInput) (*models.BarberAccount, *models.BarberMember, error) {
+	// 手机号格式：全链路唯一定义点。判定 MUST 基于归一化值——先归一化再判长度与号段，
+	// MUST NOT 依赖原始串长度（原始串长度作为短路条件会让 8/10 位纯数字直接放行入库）。
 	phone := utils.NormalizePhone(in.Phone)
-	if phone == "" {
-		return nil, nil, errors.New("手机号不能为空")
+	if len(phone) != 11 || !utils.IsMainlandPhone(phone) {
+		return nil, nil, errors.New("请输入 11 位手机号")
 	}
 	name := strings.TrimSpace(in.MemberName)
 	if name == "" {
@@ -509,7 +511,7 @@ type SavePreferenceInput struct {
 }
 
 // sensitiveTabooKeywords 健康类禁忌关键词：属敏感个人信息，保存前 MUST 有单独同意留痕。
-var sensitiveTabooKeywords = []string{"头皮敏感", "酒精过敏", "过敏", "敏感"}
+var sensitiveTabooKeywords = []string{"头皮敏感", "酒精过敏", "过敏", "敏感", "孕期哺乳期", "忌含氨染膏"}
 
 // SavePreference 保存成员偏好（覆盖为最新偏好）。
 //

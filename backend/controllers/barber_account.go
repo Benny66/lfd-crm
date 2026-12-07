@@ -8,6 +8,9 @@ import (
 	"base-backend/models"
 	"base-backend/services"
 	"base-backend/utils"
+	"errors"
+	"io"
+	"net/http"
 	"strconv"
 	"time"
 
@@ -74,12 +77,8 @@ func CreateBarberAccount(c *gin.Context) {
 		return
 	}
 
-	// 大陆手机号格式：严格拦截（spec 场景要求提示「请输入 11 位手机号」）。
-	// 非大陆号码按 PRD 3.1.5 允许录入，故只在明显是 11 位数字却不合法时拦截。
-	if !utils.IsMainlandPhone(utils.NormalizePhone(req.Phone)) && len(req.Phone) == 11 {
-		utils.Fail(c, 400, "请输入 11 位手机号")
-		return
-	}
+	// 手机号格式由 services.CreateAccountWithMember 统一判定（唯一定义点，
+	// 基于归一化值），本层只做绑定与错误转响应，MUST NOT 自行判定格式。
 
 	birthday, err := parseDatePtr(req.Birthday)
 	if err != nil {
@@ -353,6 +352,64 @@ func CreateBarberConsent(c *gin.Context) {
 		return
 	}
 	utils.Success(c, nil)
+}
+
+// UploadMemberAvatar 上传成员头像（POST /members/:id/avatar）。
+//
+// 只负责解析 multipart 与把 service 错误映射成业务码；头像只落盘并返回稳定 URL，
+// 写库仍由保存资料的 PUT /members/:id 完成。
+func UploadMemberAvatar(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		utils.Fail(c, 400, "无效的成员ID")
+		return
+	}
+	form, err := c.MultipartForm()
+	if err != nil {
+		utils.Fail(c, 400, "参数错误: "+err.Error())
+		return
+	}
+	files := form.File["file"]
+	if len(files) == 0 {
+		utils.Fail(c, 400, "请选择要上传的头像")
+		return
+	}
+
+	f, err := files[0].Open()
+	if err != nil {
+		utils.Fail(c, 400, "读取上传文件失败: "+err.Error())
+		return
+	}
+	defer f.Close()
+
+	stableURL, err := services.UploadMemberAvatar(uint(id), files[0].Filename, files[0].Size, f)
+	if err != nil {
+		if errors.Is(err, services.ErrAvatarMemberNotFound) {
+			utils.Fail(c, 404, err.Error())
+		} else {
+			utils.Fail(c, 400, err.Error())
+		}
+		return
+	}
+	utils.Success(c, gin.H{"avatar": stableURL})
+}
+
+// GetMemberAvatarFile 读取成员头像（GET /member_avatars/:token）。
+//
+// 令牌非法或文件不存在只用 HTTP 404 表达：该路由不挂 JWT，且返回的是图片字节流，
+// MUST NOT 套统一业务响应协议，也 MUST NOT 返回 401/403。
+func GetMemberAvatarFile(c *gin.Context) {
+	file, mime, err := services.GetMemberAvatarFile(c.Param("token"))
+	if err != nil {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	defer file.Close()
+
+	c.Header("Content-Type", mime)
+	c.Header("Cache-Control", "private, max-age=31536000")
+	c.Status(http.StatusOK)
+	_, _ = io.Copy(c.Writer, file)
 }
 
 // 编译期断言：确保 models 常量在本文件被引用（避免误删 import）。

@@ -1,6 +1,23 @@
 // 理发店业务枚举的中文映射与展示格式化。
 // 取值与后端 models/barber_*.go 的常量一一对应，改动任一侧 MUST 同步另一侧。
 
+// 手机号归一化与格式判定：与后端 utils/barber_phone.go 的
+// NormalizePhone / IsMainlandPhone 同口径（同一组待剔除字符、同一条正则）。
+// 这是前端唯一一份手机号判定实现，页面 MUST NOT 内联正则或另写一份归一化。
+const MAINLAND_PHONE_RE = /^1[3-9]\d{9}$/
+
+// normalizePhone 去除空格、短横线与中英文括号后返回纯串（与后端一致）。
+export function normalizePhone(phone) {
+  if (phone == null) return ''
+  return String(phone).replace(/[ ()（）-]/g, '').trim()
+}
+
+// isValidMainlandPhone 判定是否大陆 11 位手机号：判定 MUST 基于归一化值，
+// MUST NOT 依赖原始串长度（原始串含空格时长度不为 11，但归一化后合法）。
+export function isValidMainlandPhone(phone) {
+  return MAINLAND_PHONE_RE.test(normalizePhone(phone))
+}
+
 // 金额一律是整数「分」，展示时转元并保留两位小数。
 export function yuan(cents) {
   const n = Number(cents || 0)

@@ -103,6 +103,12 @@ const routes = [
             meta: { title: '订单', icon: 'List', permission: 'orders:view' },
           },
           {
+            path: '/barber/consume',
+            name: 'BarberConsume',
+            component: () => import('@/views/barber/consume/index.vue'),
+            meta: { title: '一次消费', icon: 'ShoppingCart', permission: 'orders:view' },
+          },
+          {
             path: '/barber/stored-value',
             name: 'BarberStoredValue',
             component: () => import('@/views/barber/stored-value/index.vue'),
@@ -170,6 +176,12 @@ const routes = [
             name: 'BarberStoreConfig',
             component: () => import('@/views/barber/store-config/index.vue'),
             meta: { title: '门店配置', icon: 'Setting', permission: 'store_config:view' },
+          },
+          {
+            path: '/barber/staff',
+            name: 'BarberStaff',
+            component: () => import('@/views/barber/staff/index.vue'),
+            meta: { title: '员工管理', icon: 'UserFilled', permission: 'staff:view' },
           },
         ],
       },

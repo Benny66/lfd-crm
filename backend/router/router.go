@@ -138,6 +138,7 @@ func SetupRouter(r *gin.Engine) {
 		memberGroup.PUT("/:id", middleware.PermissionRequired("members:edit"), controllers.UpdateBarberMember)
 		memberGroup.PUT("/:id/preference", middleware.PermissionRequired("members:edit"), controllers.SaveBarberPreference)
 		memberGroup.POST("/:id/consents", middleware.PermissionRequired("members:edit"), controllers.CreateBarberConsent)
+		memberGroup.POST("/:id/avatar", middleware.PermissionRequired("members:edit"), controllers.UploadMemberAvatar)
 	}
 
 	// 业务审计日志：审计数据由权限码控制可见性，不做行级隔离（与基座 logs 同理）。
@@ -222,6 +223,15 @@ func SetupRouter(r *gin.Engine) {
 		orderGroup.POST("/:id/partial-refund", middleware.PermissionRequired("orders:refund"), controllers.PartialRefundBarberOrder)
 	}
 
+	// 一次消费（openspec/changes/fix-consume-workflow-linkage）：单事务联动生成订单/理发记录/积分流水。
+	// 权限码沿用 orders:create（复用移动端 Checkout 同款后端入口），MUST NOT 新增权限码。
+	// 是否叠加 haircut_records:create 待原型评审，见 design 开放问题 1。
+	consumeGroup := protected.Group("/consume")
+	{
+		consumeGroup.POST("", middleware.PermissionRequired("orders:create"), controllers.CreateBarberConsume)
+		consumeGroup.PUT("/:order_id", middleware.PermissionRequired("orders:create"), controllers.UpdateBarberConsume)
+	}
+
 	// 积分流水：Owner 列为 barber_points_ledgers.operator_id。
 	pointsLedgerGroup := protected.Group("/points_ledgers")
 	{
@@ -265,6 +275,7 @@ func SetupRouter(r *gin.Engine) {
 
 	// 照片读取：不挂 JWT，改由 HMAC 签名 + 过期时间保证时效（<img> 无法带请求头）。
 	api.GET("/haircut_photos/:id", controllers.GetBarberHaircutPhotoFile)
+	api.GET("/member_avatars/:token", controllers.GetMemberAvatarFile)
 
 	// 统计报表：只读聚合，仅店主/店长可见（reports:view）。
 	// 不做行级数据范围收窄——报表是全店合计数，按员工收窄会让「营业额」等指标
@@ -276,6 +287,33 @@ func SetupRouter(r *gin.Engine) {
 		reportGroup.GET("/new-customers", middleware.PermissionRequired("reports:view"), controllers.GetBarberNewCustomerReport)
 		reportGroup.GET("/churn", middleware.PermissionRequired("reports:view"), controllers.GetBarberChurnReport)
 		reportGroup.GET("/predictions", middleware.PermissionRequired("reports:view"), controllers.GetBarberPredictionReport)
+	}
+
+	// 客户档案批量操作（openspec/changes/add-member-batch-ops）：模板/导入/导出/批量编辑。
+	//
+	// 权限码只复用既有 members:view（模板、导出）与 members:edit（预览、确认、批量编辑），
+	// MUST NOT 新增权限码。客户档案已在 guard 的 dataScopeExemptResources 中豁免，
+	// 故 MUST NOT 挂 middleware.DataScope（挂上会让发型师看不到任何客户）。
+	// 独立分组而非塞进 /members：该组已有 GET /:id 与 PUT /:id，静态段插错位置会 404。
+	memberBatchGroup := protected.Group("/member_batch")
+	{
+		memberBatchGroup.GET("/template", middleware.PermissionRequired("members:view"), controllers.DownloadMemberImportTemplate)
+		memberBatchGroup.GET("/export", middleware.PermissionRequired("members:view"), controllers.ExportMembers)
+		memberBatchGroup.POST("/imports", middleware.PermissionRequired("members:edit"), controllers.PreviewMemberImport)
+		memberBatchGroup.POST("/imports/:id/confirm", middleware.PermissionRequired("members:edit"), controllers.ConfirmMemberImport)
+		memberBatchGroup.PUT("/batch-edit", middleware.PermissionRequired("members:edit"), controllers.BatchEditMembers)
+	}
+
+	// 员工管理（openspec/changes/add-stylist-management）：员工名册是全局配置数据，
+	// 无归属维度，MUST NOT 挂 middleware.DataScope——挂上 self 档恒为空集，
+	// 店长会看不到需要管理的员工（见 design D6）。
+	staffGroup := protected.Group("/staff")
+	{
+		staffGroup.GET("", middleware.PermissionRequired("staff:view"), controllers.GetStaffList)
+		staffGroup.POST("", middleware.PermissionRequired("staff:edit"), controllers.CreateStaff)
+		staffGroup.PUT("/:id", middleware.PermissionRequired("staff:edit"), controllers.UpdateStaff)
+		staffGroup.PUT("/:id/link-user", middleware.PermissionRequired("staff:edit"), controllers.LinkStaffUser)
+		staffGroup.PUT("/:id/unlink-user", middleware.PermissionRequired("staff:edit"), controllers.UnlinkStaffUser)
 	}
 
 	// 【gen:routes】

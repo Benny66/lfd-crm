@@ -3,6 +3,7 @@ package services
 import (
 	"base-backend/database"
 	"base-backend/models"
+	"encoding/json"
 	"math"
 	"testing"
 	"time"
@@ -222,5 +223,63 @@ func Test_ReportFilter_区间校验(t *testing.T) {
 	// 上期应等长：10 天 → 1/22 ~ 1/31
 	if prevStart.Format("2006-01-02") != "2026-01-22" || prevEnd.Format("2006-01-02") != "2026-01-31" {
 		t.Fatalf("上期区间错误: %s ~ %s", prevStart, prevEnd)
+	}
+}
+
+// reportStylistRow 是报表 Sections["stylists"] 的 JSON 投影（stylistRow 定义在函数内）。
+type reportStylistRow struct {
+	StylistID   uint   `json:"stylist_id"`
+	StylistName string `json:"stylist_name"`
+}
+
+func findReportStylistRow(t *testing.T, env *ReportEnvelope, id uint) reportStylistRow {
+	t.Helper()
+	raw, err := json.Marshal(env.Sections["stylists"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []reportStylistRow
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if row.StylistID == id {
+			return row
+		}
+	}
+	t.Fatalf("报表中未找到 stylist_id=%d，rows=%+v", id, rows)
+	return reportStylistRow{}
+}
+
+// Test_ReportStylistName_UsesStaffAndIgnoresRoleChange 报表业绩名字取员工表，
+// 账号改名 / 解绑都不影响历史名字；聚合公式未改（金额断言仍由既有用例覆盖）。
+func Test_ReportStylistName_UsesStaffAndIgnoresRoleChange(t *testing.T) {
+	seedReportFixture(t) // 5 笔订单 stylist_id=1，user.id=1
+	ensureStaffTable(t)
+	uid := uint(1)
+	mustBarberStaff(t, 1, "RPT-1", "员工阿伦", &uid, models.StaffTypeBarber, models.StaffStatusOn)
+
+	env, err := StoreReport(ReportFilter{Range: "month", Refresh: true})
+	if err != nil {
+		t.Fatalf("店铺统计失败: %v", err)
+	}
+	if row := findReportStylistRow(t, env, 1); row.StylistName != "员工阿伦" {
+		t.Fatalf("报表应取员工姓名，实际 %q", row.StylistName)
+	}
+
+	// 改账号 real_name + 解绑（等价于取消关联 / 改岗），名字仍来自员工表。
+	if err := database.DB.Model(&models.User{}).Where("id = ?", 1).
+		Update("real_name", "账号改名").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.DB.Exec("UPDATE barber_staff SET user_id = NULL WHERE id = 1").Error; err != nil {
+		t.Fatal(err)
+	}
+	env, err = StoreReport(ReportFilter{Range: "month", Refresh: true})
+	if err != nil {
+		t.Fatalf("店铺统计失败: %v", err)
+	}
+	if row := findReportStylistRow(t, env, 1); row.StylistName != "员工阿伦" {
+		t.Fatalf("取消关联后仍应取员工姓名，实际 %q", row.StylistName)
 	}
 }

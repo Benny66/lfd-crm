@@ -454,15 +454,8 @@ func hydrateHaircutRecords(db *gorm.DB, records []models.BarberHaircutRecord, ph
 		}
 	}
 	if len(stylistIDs) > 0 {
-		var users []models.User
-		db.Select("id, real_name, username").Where("id IN ?", stylistIDs).Find(&users)
-		for _, u := range users {
-			name := u.RealName
-			if strings.TrimSpace(name) == "" {
-				name = u.Username
-			}
-			stylistNames[u.ID] = name
-		}
+		// 取名统一走员工表（design D5）：stylist_id 已是 staff.id。
+		stylistNames = GetStaffDisplayNames(stylistIDs)
 	}
 	if len(itemIDs) > 0 {
 		var items []models.BarberServiceItem

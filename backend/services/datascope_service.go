@@ -239,7 +239,11 @@ func ResolveDataScope(userID uint, isAdmin bool, resource string) (*models.DataS
 			return &models.DataScope{All: true}, nil
 
 		case models.DataScopeSelf:
-			scope.SelfID = userID
+			selfID, err := resolveSelfID(userID, resource)
+			if err != nil {
+				return nil, err
+			}
+			scope.SelfID = selfID
 
 		case models.DataScopeDept:
 			// dept_id = 0（未归属任何部门）在「按部门」语义下无任何行满足：
@@ -282,4 +286,28 @@ func ResolveDataScope(userID uint, isAdmin bool, resource string) (*models.DataS
 	}
 
 	return scope, nil
+}
+
+// resolveSelfID 解析 self 档的归属人 id，按 resource 白名单分流（design D4）。
+//
+// orders / haircut_records 的 owner 列是 stylist_id，历史迁移后存 staff.id，
+// 必须查员工表；充值 / 次卡 / 积分 / 导入批次等资源的 owner 列是 operator_id，
+// 存的仍是 user.id，绝不能跟着改，否则这些资源的 self 档会全部失效。
+// 查不到启用员工时返回 0（fail-closed：ApplyDataScope 会拼出 1 = 0），
+// 不回退 user.id——迁移后 stylist_id 已是 staff.id，回退会静默错配。
+func resolveSelfID(userID uint, resource string) (uint, error) {
+	if resource != "orders" && resource != "haircut_records" {
+		return userID, nil
+	}
+
+	var staff models.BarberStaff
+	err := database.DB.Where("user_id = ? AND status = ?", userID, models.StaffStatusOn).
+		Order("id ASC").First(&staff).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return staff.ID, nil
 }

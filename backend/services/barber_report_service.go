@@ -807,16 +807,13 @@ func StoreReport(f ReportFilter) (*ReportEnvelope, error) {
 		}
 	}
 	stylists := make([]stylistRow, 0, len(stylistRevenue))
-	var users []models.User
-	database.DB.Find(&users)
-	userName := map[uint]string{}
-	for _, u := range users {
-		name := u.RealName
-		if strings.TrimSpace(name) == "" {
-			name = u.Username
-		}
-		userName[u.ID] = name
+	// 只换取名源：stylist_id 已是 staff.id，按 users.id 取名会取错人或空（design D5）。
+	// 下方营业额 / 客单 / 复购 / 满意度聚合公式一行不变。
+	stylistIDs := make([]uint, 0, len(stylistRevenue))
+	for id := range stylistRevenue {
+		stylistIDs = append(stylistIDs, id)
 	}
+	userName := GetStaffDisplayNames(stylistIDs)
 	for id, rev := range stylistRevenue {
 		repeat := 0.0
 		if len(stylistMembers[id]) > 0 {

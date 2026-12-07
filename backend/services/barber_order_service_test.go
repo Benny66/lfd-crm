@@ -4,6 +4,7 @@ import (
 	"base-backend/database"
 	"base-backend/models"
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -792,6 +793,7 @@ func Test_CreateOrder_StylistNotFoundOrDisabled(t *testing.T) {
 // Test_GetStylistList_OnlyEnabled 候选列表只返回启用员工。
 func Test_GetStylistList_OnlyEnabled(t *testing.T) {
 	setupBarberTestDB(t)
+	ensureDefaultBarberStaff(t) // 候选与取名已改从员工表取，旧用例补默认员工
 	mustStylistDisabled(t, 2, "离职Tony")
 
 	list, err := GetStylistList()
@@ -806,6 +808,7 @@ func Test_GetStylistList_OnlyEnabled(t *testing.T) {
 // Test_GetOrderList_StylistNameFallback 历史订单 stylist_id = 0 展示为「未指定」。
 func Test_GetOrderList_StylistNameFallback(t *testing.T) {
 	setupBarberTestDB(t)
+	ensureDefaultBarberStaff(t) // stylist_id=1 现在是员工 id
 	_, mem := mustCreateAccount(t, "13900001003", "张姐")
 	item := mustItem(t, "剪发", 12800)
 
@@ -842,6 +845,161 @@ func Test_GetOrderList_StylistNameFallback(t *testing.T) {
 	}
 	if detail.StylistName != StylistUnassigned {
 		t.Fatalf("详情应展示「未指定」，实际 %q", detail.StylistName)
+	}
+}
+
+// mustCandidateUser 建指定状态的账号（status=0 用显式 Update 写）。
+func mustCandidateUser(t *testing.T, username string, status int) models.User {
+	t.Helper()
+	u := models.User{
+		Username: username, Password: "x", RealName: username + "-real",
+		Status: status, OpenID: "cand-" + username,
+	}
+	if err := database.DB.Create(&u).Error; err != nil {
+		t.Fatalf("建用户 %s 失败: %v", username, err)
+	}
+	if status != 1 {
+		if err := database.DB.Model(&models.User{}).Where("id = ?", u.ID).Update("status", status).Error; err != nil {
+			t.Fatal(err)
+		}
+		u.Status = status
+	}
+	return u
+}
+
+// Test_GetStylistList_OnlyActiveBarbersWithEnabledAccounts 候选只含在岗发型师；
+// 关联账号启用时才入选，未关联账号的发型师仍可入选。
+func Test_GetStylistList_OnlyActiveBarbersWithEnabledAccounts(t *testing.T) {
+	setupBarberTestDB(t)
+	ensureStaffTable(t)
+
+	// user_id 唯一：每名关联员工都需要独立账号。
+	enabled := mustCandidateUser(t, "cand-on", 1)
+	enabledOff := mustCandidateUser(t, "cand-on-off", 1)
+	enabledMgr := mustCandidateUser(t, "cand-on-mgr", 1)
+	disabled := mustCandidateUser(t, "cand-off", 0)
+	enabledID, offID, mgrID, disabledID := enabled.ID, enabledOff.ID, enabledMgr.ID, disabled.ID
+
+	active := mustBarberStaff(t, 11, "CAND-1", "在岗阿伦", &enabledID, models.StaffTypeBarber, models.StaffStatusOn)
+	mustBarberStaff(t, 12, "CAND-2", "离职米娅", &offID, models.StaffTypeBarber, models.StaffStatusOff)
+	mustBarberStaff(t, 13, "CAND-3", "店长", &mgrID, models.StaffTypeManager, models.StaffStatusOn)
+	mustBarberStaff(t, 14, "CAND-4", "账号停用", &disabledID, models.StaffTypeBarber, models.StaffStatusOn)
+	unlinked := mustBarberStaff(t, 15, "CAND-5", "未关联凯文", nil, models.StaffTypeBarber, models.StaffStatusOn)
+
+	list, err := GetStylistList()
+	if err != nil {
+		t.Fatalf("查候选列表失败: %v", err)
+	}
+	got := make([]uint, 0, len(list))
+	for _, s := range list {
+		got = append(got, s.ID)
+	}
+	want := []uint{active.ID, unlinked.ID}
+	if len(got) != len(want) {
+		t.Fatalf("候选应只含在岗发型师 %v，实际 %v", want, got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("候选应按 staff.id 升序，期望 %v，实际 %v", want, got)
+		}
+	}
+}
+
+// Test_GetStylistList_IncludesUsername 候选项补 username，且 JSON 契约保持
+// id / real_name / username 三个 key。
+func Test_GetStylistList_IncludesUsername(t *testing.T) {
+	setupBarberTestDB(t)
+	ensureStaffTable(t)
+	// setupBarberTestDB 已建 user.id=1 / username=stylist1。
+	uid := uint(1)
+	staff := mustBarberStaff(t, 21, "CAND-USER", "Tony", &uid, models.StaffTypeBarber, models.StaffStatusOn)
+
+	list, err := GetStylistList()
+	if err != nil {
+		t.Fatalf("查候选列表失败: %v", err)
+	}
+	if len(list) != 1 || list[0].ID != staff.ID || list[0].RealName != "Tony" || list[0].Username != "stylist1" {
+		t.Fatalf("候选应带员工姓名与关联账号 username，实际 %+v", list)
+	}
+	raw, err := json.Marshal(list[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var obj map[string]interface{}
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"id", "real_name", "username"} {
+		if _, ok := obj[key]; !ok {
+			t.Errorf("候选 JSON 缺少 key %q：%s", key, raw)
+		}
+	}
+}
+
+// Test_OrderStylistName_UsesStaffFirst 订单列表与详情取名优先取员工姓名，
+// 而不是关联账号的 real_name；直接写库绕开写入校验（本批只改取名源）。
+func Test_OrderStylistName_UsesStaffFirst(t *testing.T) {
+	setupBarberTestDB(t)
+	ensureStaffTable(t)
+	acc, mem := mustCreateAccount(t, "13900002001", "王姐")
+	mustItem(t, "剪发", 12800)
+
+	user := mustCandidateUser(t, "order-name-user", 1)
+	uid := user.ID
+	staff := mustBarberStaff(t, 31, "ORD-NAME", "员工阿伦", &uid, models.StaffTypeBarber, models.StaffStatusOn)
+
+	order := models.BarberOrder{
+		OrderNo: "ORD-NAME-1", MemberID: mem.ID, AccountID: acc.ID, StylistID: staff.ID,
+		OrderSource: models.OrderSourceWalkIn, ReceivableCents: 12800, PaidCents: 12800,
+		Status: models.OrderStatusPaid, OperatorID: 1,
+	}
+	if err := database.DB.Create(&order).Error; err != nil {
+		t.Fatalf("建订单失败: %v", err)
+	}
+
+	list, total, err := GetOrderList(1, 10, OrderListFilter{}, &models.DataScope{All: true})
+	if err != nil || total != 1 || len(list) != 1 {
+		t.Fatalf("查列表失败: err=%v total=%d len=%d", err, total, len(list))
+	}
+	if list[0].StylistName != "员工阿伦" {
+		t.Errorf("列表应取员工姓名，实际 %q", list[0].StylistName)
+	}
+	detail, err := GetOrderDetail(order.ID)
+	if err != nil {
+		t.Fatalf("查详情失败: %v", err)
+	}
+	if detail.StylistName != "员工阿伦" {
+		t.Errorf("详情应取员工姓名，实际 %q", detail.StylistName)
+	}
+}
+
+// Test_OrderStylistName_UnassignedStillShown 历史订单 stylist_id=0 仍显示「未指定」。
+func Test_OrderStylistName_UnassignedStillShown(t *testing.T) {
+	setupBarberTestDB(t)
+	acc, mem := mustCreateAccount(t, "13900002002", "李姐")
+
+	order := models.BarberOrder{
+		OrderNo: "ORD-UNASSIGNED-1", MemberID: mem.ID, AccountID: acc.ID, StylistID: 0,
+		OrderSource: models.OrderSourceWalkIn, ReceivableCents: 5000, PaidCents: 5000,
+		Status: models.OrderStatusPaid, OperatorID: 1,
+	}
+	if err := database.DB.Create(&order).Error; err != nil {
+		t.Fatalf("建订单失败: %v", err)
+	}
+
+	list, _, err := GetOrderList(1, 10, OrderListFilter{}, &models.DataScope{All: true})
+	if err != nil || len(list) != 1 {
+		t.Fatalf("查列表失败: err=%v len=%d", err, len(list))
+	}
+	if list[0].StylistName != StylistUnassigned {
+		t.Errorf("未指定订单应显示 %q，实际 %q", StylistUnassigned, list[0].StylistName)
+	}
+	detail, err := GetOrderDetail(order.ID)
+	if err != nil {
+		t.Fatalf("查详情失败: %v", err)
+	}
+	if detail.StylistName != StylistUnassigned {
+		t.Errorf("未指定订单详情应显示 %q，实际 %q", StylistUnassigned, detail.StylistName)
 	}
 }
 

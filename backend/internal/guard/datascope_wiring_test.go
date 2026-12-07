@@ -63,6 +63,10 @@ var dataScopeExemptResources = map[string]string{
 	// 互相矛盾（同一指标出现两个值）。可见性正确由操作权限 reports:view 承担：
 	// 只授予店主/店长，发型师天然看不到该路由。
 	"reports": "统计报表是全店聚合指标，行级收窄会破坏合计数一致性；可见性由 reports:view 操作权限控制",
+	// 通用员工管理（openspec/changes/add-stylist-management）：员工名册是全局配置数据，
+	// 没有归属人/归属部门列；按 orders 的 Owner 列（stylist_id）收窄会让 self 档
+	// 拼不出原子条件而恒为空集，店长看不到需要管理的员工，属功能回归（见 design D6）。
+	"staff": "员工名册是全局配置数据，无归属维度；收窄会让店长看不到需要管理的员工",
 }
 
 var (

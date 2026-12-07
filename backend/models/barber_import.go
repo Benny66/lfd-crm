@@ -27,6 +27,9 @@ type BarberImportBatch struct {
 	FailedRows int `gorm:"not null;default:0" json:"failed_rows"`
 	// SkippedRows 跳过行数
 	SkippedRows int `gorm:"not null;default:0" json:"skipped_rows"`
+	// BizType 业务类型，取值见 ImportBizType* 常量。
+	// 零值即存量储值导入，故历史批次无需数据迁移。
+	BizType int `gorm:"index;not null;default:0" json:"biz_type"`
 	// Status 批次状态，取值见 ImportStatus* 常量
 	Status int `gorm:"not null;default:1;index" json:"status"`
 	// OverwriteMode 手机号已存在时的处理方式，取值见 ImportOverwrite* 常量
@@ -54,6 +57,15 @@ const (
 	ImportOverwriteSkip      = 2 // 跳过
 )
 
+// 导入批次业务类型（同表两类导入的判别列，见 design D1）。
+//
+// 存量储值导入取零值，因此历史批次不写 biz_type 也天然归属储值导入，无需数据迁移。
+const (
+	ImportBizTypeStoredValue = 0 // 存量储值导入
+	ImportBizTypeMember      = 1 // 客户档案导入
+	ImportBizTypeServiceItem = 2 // 服务项目导入
+)
+
 // BarberImportRow 导入逐行结果。
 //
 // 唯一索引为（批次号 + 手机号 + 行号）而非（批次号 + 手机号）：
@@ -73,6 +85,18 @@ type BarberImportRow struct {
 	RowNo int `gorm:"not null;uniqueIndex:idx_import_row_batch_phone,priority:3" json:"row_no"`
 	// Title 账户称呼
 	Title string `gorm:"size:20" json:"title"`
+	// MemberName 成员姓名（客户档案导入）：
+	// 可空，存量储值导入行不写此列。
+	MemberName string `gorm:"size:20" json:"member_name"`
+	// Relation 与户主关系（客户档案导入，取值 1–5）：
+	// 可空，存量储值导入行不写此列。
+	Relation int `json:"relation"`
+	// SourceChannel 来源渠道（客户档案导入，取值 0–8，0 表示未填）：
+	// 可空，存量储值导入行不写此列。
+	SourceChannel int `json:"source_channel"`
+	// Birthday 生日（客户档案导入，仅日期部分）：
+	// 可空，存量储值导入行不写此列。
+	Birthday *time.Time `json:"birthday"`
 	// PrincipalCents 储值本金余额（分）
 	PrincipalCents int64 `gorm:"not null;default:0" json:"principal_cents"`
 	// GiftCents 储值赠送金余额（分）
@@ -87,6 +111,22 @@ type BarberImportRow struct {
 	ErrorMsg string `gorm:"size:200" json:"error_msg"`
 	// AccountID 导入后关联的账户 id（预览阶段为 0）
 	AccountID uint `gorm:"index;not null;default:0" json:"account_id"`
+
+	// ===== 服务项目导入专用列（biz_type = 2）=====
+	// 以下 6 列均为可空：存量储值 / 客户档案导入行恒为零值，MUST NOT 被那两条路径读取。
+	// 服务项目行的 Phone 写空串 ""（满足 not null，唯一索引含 RowNo 故同批不同行不冲突）。
+	// ItemName 项目名称（TrimSpace 后），最长 50 字
+	ItemName string `gorm:"size:50" json:"item_name"`
+	// ItemCategory 分类（free text，最长 20 字，不强制枚举）
+	ItemCategory string `gorm:"size:20" json:"item_category"`
+	// ItemPriceCents 单价（分），由文件中的「价格(元)」按十进制精确 ×100 换算
+	ItemPriceCents int64 `json:"item_price_cents"`
+	// ItemDurationMinutes 时长（分钟）
+	ItemDurationMinutes int `json:"item_duration_minutes"`
+	// ItemStatus 上架状态（1 上架 / 0 下架）
+	ItemStatus int `json:"item_status"`
+	// ItemSort 排序值
+	ItemSort int `json:"item_sort"`
 }
 
 // 导入行处理结果
@@ -99,3 +139,8 @@ const (
 
 // ImportMaxRows 单次导入最大行数（spec 明确要求 1000 行上限）。
 const ImportMaxRows = 1000
+
+// ExportMaxRows 客户档案单次导出最大行数（spec 明确要求 10000 行上限）。
+//
+// 与 ImportMaxRows 同处定义，MUST NOT 散落成魔法数；判据为未分页的命中总数。
+const ExportMaxRows = 10000

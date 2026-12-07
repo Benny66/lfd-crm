@@ -84,6 +84,13 @@ export const createBarberMember = (data) => request.post('/members', data)
 export const updateBarberMember = (id, data) => request.put(`/members/${id}`, data)
 export const saveBarberPreference = (id, data) => request.put(`/members/${id}/preference`, data)
 export const createBarberConsent = (id, data) => request.post(`/members/${id}/consents`, data)
+// 头像只落盘并返回稳定 URL，写库仍走 updateBarberMember；FormData 的 Content-Type
+// 由 request.js 拦截器删除后交给浏览器生成 boundary，此处不手工设置。
+export const uploadMemberAvatar = (id, file) => {
+  const form = new FormData()
+  form.append('file', file)
+  return request.post(`/members/${id}/avatar`, form)
+}
 export const getBarberAuditLogList = (params) => request.get('/barber_audit_logs', { params })
 
 // ==================== 理发店：服务项目与门店配置 ====================
@@ -130,8 +137,21 @@ export const exportBarberOrders = (params, confirmPassword) =>
     responseType: 'blob',
     headers: { 'X-Confirm-Password': confirmPassword },
   })
+// ==================== 理发店：一次消费 ====================
+// 组合入口：单事务生成订单 + 理发记录 + 积分流水；入参不含积分/余额字段。
+export const createConsume = (data) => request.post('/consume', data)
+export const updateConsume = (id, data) => request.put(`/consume/${id}`, data)
+
 // 发型师候选（开单选择器与订单列表筛选共用；权限码 stylists:view）。
 export const getBarberStylistList = () => request.get('/stylists')
+
+// ==================== 通用员工管理（staff:view / staff:edit） ====================
+// 全部走 @/utils/request 封装，权限码与后端 staffGroup 一致。
+export const getStaffList = () => request.get('/staff')
+export const createStaff = (data) => request.post('/staff', data)
+export const updateStaff = (id, data) => request.put(`/staff/${id}`, data)
+export const linkStaffUser = (id, data) => request.put(`/staff/${id}/link-user`, data)
+export const unlinkStaffUser = (id) => request.put(`/staff/${id}/unlink-user`)
 export const refundBarberRecharge = (id, data) => request.post(`/recharges/${id}/refund`, data)
 
 // ==================== 理发店：积分 ====================
@@ -154,6 +174,23 @@ export const getBarberImportBatchList = (params) => request.get('/import_batches
 export const getBarberImportBatch = (id) => request.get(`/import_batches/${id}`)
 export const confirmBarberImport = (id, data) => request.post(`/import_batches/${id}/confirm`, data)
 export const rollbackBarberImport = (id) => request.post(`/import_batches/${id}/rollback`)
+
+// ==================== 理发店：客户档案批量操作 ====================
+// 模板与导出属文件流响应（响应协议既有例外），故走 blob；
+// 其余走统一 {code, message, data}，与成员列表同权限码：members:view / members:edit。
+export const downloadMemberImportTemplate = () =>
+  request.get('/member_batch/template', { responseType: 'blob' })
+export const previewMemberImport = (file) => {
+  const form = new FormData()
+  form.append('file', file)
+  return request.post('/member_batch/imports', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+}
+export const confirmMemberImport = (id) => request.post(`/member_batch/imports/${id}/confirm`)
+export const exportMembers = (params) =>
+  request.get('/member_batch/export', { params, responseType: 'blob' })
+export const batchEditMembers = (data) => request.put('/member_batch/batch-edit', data)
 
 // ==================== 理发店：理发记录与照片 ====================
 export const getBarberHaircutList = (params) => request.get('/haircut_records', { params })

@@ -26,6 +26,15 @@
         <el-button v-if="appStore.hasPermission('service_items:create')" type="primary" @click="openCreate">
           新增项目
         </el-button>
+        <el-button v-if="appStore.hasPermission('service_items:view')" @click="handleDownloadTemplate">
+          下载模板
+        </el-button>
+        <el-button v-if="appStore.hasPermission('service_items:edit')" @click="importVisible = true">
+          导入
+        </el-button>
+        <el-button v-if="appStore.hasPermission('service_items:view')" :loading="exporting" @click="handleExport">
+          导出
+        </el-button>
       </div>
 
       <el-table :data="list" v-loading="loading" border stripe>
@@ -97,6 +106,70 @@
         <el-button type="primary" :loading="saving" @click="submit">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- 服务项目导入：上传 → 预览逐行原因 → 确认才写入（取消不写库） -->
+    <el-dialog v-model="importVisible" title="导入服务项目" width="760px" @closed="resetImport">
+      <el-alert type="info" :closable="false" show-icon class="import-tip">
+        支持 .xlsx / .xls / .csv，单次不超过 1000 行、10MB；按项目名称匹配，
+        已存在则更新文件中填写的列，不存在则新建。
+      </el-alert>
+
+      <div class="import-upload">
+        <el-upload
+          ref="uploadRef"
+          :auto-upload="false"
+          :limit="1"
+          accept=".xlsx,.xls,.csv"
+          :on-change="handleImportFileChange"
+          :on-remove="handleImportFileRemove"
+          :on-exceed="handleImportExceed"
+        >
+          <el-button>选择文件</el-button>
+        </el-upload>
+        <el-button type="primary" :loading="importing" :disabled="!importFile" @click="submitPreview">
+          上传并预览
+        </el-button>
+      </div>
+
+      <template v-if="importPreview">
+        <div class="import-counts">
+          <el-tag type="success">可导入 {{ importPreview.batch.success_rows }} 行</el-tag>
+          <el-tag type="danger">失败 {{ importPreview.batch.failed_rows }} 行</el-tag>
+          <el-tag type="info">跳过 {{ importPreview.batch.skipped_rows }} 行</el-tag>
+        </div>
+        <el-table :data="importPreview.rows" border stripe size="small" max-height="320">
+          <el-table-column prop="row_no" label="行号" width="70" />
+          <el-table-column prop="item_name" label="项目名称" min-width="140" />
+          <el-table-column label="价格(元)" width="100">
+            <template #default="{ row }">
+              {{ row.item_price_cents != null ? (row.item_price_cents / 100).toFixed(2) : '-' }}
+            </template>
+          </el-table-column>
+          <el-table-column label="结果" width="90">
+            <template #default="{ row }">
+              <el-tag size="small" :type="importRowResultTag(row.result)">
+                {{ importRowResultLabel(row.result) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="原因" min-width="200">
+            <template #default="{ row }">{{ row.error_msg || '-' }}</template>
+          </el-table-column>
+        </el-table>
+      </template>
+
+      <template #footer>
+        <el-button @click="importVisible = false">取消</el-button>
+        <el-button
+          type="primary"
+          :loading="confirming"
+          :disabled="!importPreview || !importPreview.batch.success_rows"
+          @click="submitConfirmImport"
+        >
+          确认导入（{{ importPreview ? importPreview.batch.success_rows : 0 }} 行）
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -105,12 +178,16 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAppStore } from '@/stores/app'
 import {
+  confirmServiceItemImport,
   createBarberServiceItem,
   deleteBarberServiceItem,
+  downloadServiceItemImportTemplate,
+  exportServiceItems,
   getBarberServiceItemList,
+  previewServiceItemImport,
   updateBarberServiceItem,
 } from '@/api'
-import { toCents, yuan } from '@/utils/barber'
+import { importRowResultLabel, importRowResultTag, toCents, yuan } from '@/utils/barber'
 
 const appStore = useAppStore()
 
@@ -123,6 +200,15 @@ const query = reactive({ page: 1, page_size: 10, keyword: '', category: '', stat
 const dialogVisible = ref(false)
 const editingId = ref(null)
 const form = reactive({ name: '', category: '', price_yuan: 0, duration_minutes: 30, sort: 0 })
+
+// 导入 / 导出状态
+const exporting = ref(false)
+const importVisible = ref(false)
+const importing = ref(false)
+const confirming = ref(false)
+const importFile = ref(null)
+const importPreview = ref(null)
+const uploadRef = ref(null)
 
 async function fetchList() {
   loading.value = true
@@ -211,6 +297,123 @@ async function handleDelete(row) {
   fetchList()
 }
 
+// ==================== 模板下载 / 导入 / 导出 ====================
+function saveBlob(res, fallbackName) {
+  const data = res && res.data ? res.data : res
+  if (data && data.type === 'application/json') {
+    return data.text().then((text) => {
+      const parsed = JSON.parse(text)
+      throw new Error(parsed.message || '导出失败')
+    })
+  }
+
+  let filename = fallbackName
+  const cd = res && res.headers ? res.headers['content-disposition'] : ''
+  const matched = cd ? /filename\*=UTF-8''([^;]+)/.exec(cd) : null
+  if (matched && matched[1]) {
+    try {
+      filename = decodeURIComponent(matched[1])
+    } catch {
+      // 保留兜底文件名
+    }
+  }
+
+  const url = URL.createObjectURL(new Blob([data]))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+async function handleDownloadTemplate() {
+  const res = await downloadServiceItemImportTemplate()
+  await saveBlob(res, '服务项目导入模板.xlsx')
+}
+
+// 导出参数与列表接口同名，空值不下发（避免 '' 被当成筛选条件）。
+function exportQueryParams() {
+  const params = {}
+  if (query.keyword.trim()) params.keyword = query.keyword.trim()
+  if (query.category.trim()) params.category = query.category.trim()
+  if (query.status === 0 || query.status === 1) params.status = query.status
+  return params
+}
+
+async function handleExport() {
+  exporting.value = true
+  try {
+    const res = await exportServiceItems(exportQueryParams())
+    await saveBlob(res, '服务项目.xlsx')
+  } catch (e) {
+    ElMessage.error(e.message || '导出失败')
+  } finally {
+    exporting.value = false
+  }
+}
+
+function handleImportFileChange(file) {
+  importFile.value = file.raw
+  importPreview.value = null
+}
+
+function handleImportFileRemove() {
+  importFile.value = null
+  importPreview.value = null
+}
+
+function handleImportExceed(files) {
+  uploadRef.value?.clearFiles()
+  const file = files[0]
+  if (file) {
+    uploadRef.value?.handleStart(file)
+  }
+}
+
+function resetImport() {
+  importFile.value = null
+  importPreview.value = null
+  uploadRef.value?.clearFiles()
+}
+
+async function submitPreview() {
+  if (!importFile.value) {
+    ElMessage.warning('请先选择文件')
+    return
+  }
+  importing.value = true
+  try {
+    const res = await previewServiceItemImport(importFile.value)
+    importPreview.value = res.data
+    const batch = res.data.batch
+    ElMessage.success(
+      `解析完成：可导入 ${batch.success_rows} 行，失败 ${batch.failed_rows} 行，跳过 ${batch.skipped_rows} 行`,
+    )
+  } catch (e) {
+    // 请求级错误（超大 / 超行数 / 后缀不支持 / 同文件已导入）文案由后端原样透传。
+    const msg = e?.response?.data?.message || e?.message || '预览失败'
+    ElMessage.error(msg)
+  } finally {
+    importing.value = false
+  }
+}
+
+async function submitConfirmImport() {
+  if (!importPreview.value) return
+  confirming.value = true
+  try {
+    await confirmServiceItemImport(importPreview.value.batch.id)
+    ElMessage.success('导入完成')
+    importVisible.value = false
+    fetchList()
+  } catch (e) {
+    const msg = e?.response?.data?.message || e?.message || '确认导入失败'
+    ElMessage.error(msg)
+  } finally {
+    confirming.value = false
+  }
+}
+
 onMounted(fetchList)
 </script>
 
@@ -224,5 +427,19 @@ onMounted(fetchList)
 .pagination {
   margin-top: 16px;
   justify-content: flex-end;
+}
+.import-tip {
+  margin-bottom: 12px;
+}
+.import-upload {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+.import-counts {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 </style>

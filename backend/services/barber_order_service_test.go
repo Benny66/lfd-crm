@@ -1333,6 +1333,11 @@ func Test_GetOrderList_AmountRange(t *testing.T) {
 func Test_ExportOrders_ByFilter(t *testing.T) {
 	setupBarberTestDB(t)
 	enableConsumeRule(t)
+	// 员工模型上线后 stylist_id 指向 barber_staff.id，导出按员工表取姓名；
+	// setup 里的兜底员工只建了 user，这里补一条员工档案。
+	ensureStaffTable(t)
+	uid := uint(1)
+	mustBarberStaff(t, 1, "S001", "Tony", &uid, models.StaffTypeBarber, models.StaffStatusOn)
 	acc, mem := mustCreateAccount(t, "13900003002", "导出客户")
 	mustRecharge(t, acc.ID, mem.ID, 100000, 20000)
 	cheap := mustItem(t, "洗吹", 3200)

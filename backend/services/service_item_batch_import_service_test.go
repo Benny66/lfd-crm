@@ -339,3 +339,150 @@ func Test_ServiceItemBatchPreview_AcceptsXlsx(t *testing.T) {
 		t.Fatalf("xlsx 68.05 元应为 6805 分，实际 %d", got.ItemPriceCents)
 	}
 }
+
+// ==================== 确认导入（4.1）====================
+
+// Test_ServiceItemBatchConfirm_CreatesAndUpdatesBy_Name 1 新建 + 1 改价，六列与目标行正确。
+func Test_ServiceItemBatchConfirm_CreatesAndUpdatesBy_Name(t *testing.T) {
+	setupBarberTestDB(t)
+	target := seedServiceItemForImport(t, "男士精剪", "剪发", 6800, 45)
+
+	data := buildServiceItemCSV(
+		"男士精剪,剪发,75.00,50,下架,9",
+		"全新项目,造型,58.00,30,上架,3",
+	)
+	preview, err := PreviewServiceItemImport("confirm.csv", data, 1)
+	if err != nil {
+		t.Fatalf("预览失败: %v", err)
+	}
+	if preview.Batch.SuccessRows != 2 {
+		t.Fatalf("预览应 2 行可导入，实际 success=%d rows=%+v", preview.Batch.SuccessRows, preview.Rows)
+	}
+
+	confirmed, err := ConfirmServiceItemImport(preview.Batch.ID, 1)
+	if err != nil {
+		t.Fatalf("确认导入失败: %v", err)
+	}
+	if confirmed.Batch.Status != models.ImportStatusConfirmed {
+		t.Fatalf("批次状态应为已确认，实际 %d", confirmed.Batch.Status)
+	}
+
+	var updated models.BarberServiceItem
+	if err := database.DB.First(&updated, target.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if updated.Name != "男士精剪" || updated.Category != "剪发" || updated.PriceCents != 7500 ||
+		updated.DurationMinutes != 50 || updated.Status != models.ServiceItemStatusOff || updated.Sort != 9 {
+		t.Fatalf("同名行应整行更新，实际 %+v", updated)
+	}
+
+	var created models.BarberServiceItem
+	if err := database.DB.Where("name = ?", "全新项目").First(&created).Error; err != nil {
+		t.Fatalf("新项目未创建: %v", err)
+	}
+	if created.Category != "造型" || created.PriceCents != 5800 || created.DurationMinutes != 30 ||
+		created.Status != models.ServiceItemStatusOn || created.Sort != 3 {
+		t.Fatalf("新项目字段不符，实际 %+v", created)
+	}
+	if got := countServiceItems(t); got != 2 {
+		t.Fatalf("确认后服务项目应为 2 条，实际 %d", got)
+	}
+}
+
+// Test_ServiceItemBatchConfirm_EmptyColumnsKeepOriginal 四列留空只改价，原值保持不变。
+func Test_ServiceItemBatchConfirm_EmptyColumnsKeepOriginal(t *testing.T) {
+	setupBarberTestDB(t)
+	target := seedServiceItemForImport(t, "女士剪发", "剪发", 9800, 60)
+	if err := database.DB.Model(&models.BarberServiceItem{}).Where("id = ?", target.ID).
+		Updates(map[string]interface{}{"status": models.ServiceItemStatusOff, "sort": 7}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// 分类 / 时长 / 状态 / 排序全部留空，只填名称与价格（名称已存在即更新价格）。
+	data := buildServiceItemCSV("女士剪发,,128.00,,,")
+	preview, err := PreviewServiceItemImport("empty-cols.csv", data, 1)
+	if err != nil {
+		t.Fatalf("预览失败: %v", err)
+	}
+	if _, err := ConfirmServiceItemImport(preview.Batch.ID, 1); err != nil {
+		t.Fatalf("确认失败: %v", err)
+	}
+
+	var got models.BarberServiceItem
+	if err := database.DB.First(&got, target.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got.PriceCents != 12800 {
+		t.Fatalf("价格应更新为 12800，实际 %d", got.PriceCents)
+	}
+	if got.Category != "剪发" || got.DurationMinutes != 60 || got.Status != models.ServiceItemStatusOff || got.Sort != 7 {
+		t.Fatalf("留空列应保持原值，实际 %+v", got)
+	}
+	if n := countServiceItems(t); n != 1 {
+		t.Fatalf("只改价不应新增行，实际 %d 条", n)
+	}
+}
+
+// Test_ServiceItemBatchConfirm_SkipsFailedAndSkippedRows 失败行与文件内重复的跳过行都不写入。
+func Test_ServiceItemBatchConfirm_SkipsFailedAndSkippedRows(t *testing.T) {
+	setupBarberTestDB(t)
+	seedServiceItemForImport(t, "男士精剪", "剪发", 6800, 45)
+
+	data := buildServiceItemCSV(
+		"改价项目,剪发,20.00,30,上架,1",
+		",剪发,58.00,30,上架,2",     // 失败：名称为空
+		"改价项目,剪发,66.00,30,上架,3", // 文件内重复：前一行跳过、本行生效
+		"负价项目,剪发,-1,30,上架,4",    // 失败：价格非法
+	)
+	preview, err := PreviewServiceItemImport("skip.csv", data, 1)
+	if err != nil {
+		t.Fatalf("预览失败: %v", err)
+	}
+	if _, err := ConfirmServiceItemImport(preview.Batch.ID, 1); err != nil {
+		t.Fatalf("确认失败: %v", err)
+	}
+
+	var created models.BarberServiceItem
+	if err := database.DB.Where("name = ?", "改价项目").First(&created).Error; err != nil {
+		t.Fatalf("有效行未写入: %v", err)
+	}
+	if created.PriceCents != 6600 {
+		t.Fatalf("文件内重复应取最后一行 66.00，实际 %d", created.PriceCents)
+	}
+	var failedCount int64
+	if err := database.DB.Model(&models.BarberServiceItem{}).
+		Where("name IN ?", []string{"负价项目"}).Count(&failedCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if failedCount != 0 {
+		t.Fatalf("失败行 MUST NOT 写入，实际存在 %d 条", failedCount)
+	}
+	if n := countServiceItems(t); n != 2 {
+		t.Fatalf("应只有默认项目 + 改价项目 2 条，实际 %d", n)
+	}
+}
+
+// Test_ServiceItemBatchConfirm_BatchNotFoundAndDuplicateConfirm 批次不存在与重复确认都报错。
+func Test_ServiceItemBatchConfirm_BatchNotFoundAndDuplicateConfirm(t *testing.T) {
+	setupBarberTestDB(t)
+
+	if _, err := ConfirmServiceItemImport(999, 1); err != ErrImportBatchNotFound {
+		t.Fatalf("批次不存在应返回 ErrImportBatchNotFound，实际 %v", err)
+	}
+
+	data := buildServiceItemCSV("一次性项目,剪发,30.00,20,上架,1")
+	preview, err := PreviewServiceItemImport("once.csv", data, 1)
+	if err != nil {
+		t.Fatalf("预览失败: %v", err)
+	}
+	if _, err := ConfirmServiceItemImport(preview.Batch.ID, 1); err != nil {
+		t.Fatalf("首次确认失败: %v", err)
+	}
+	_, err = ConfirmServiceItemImport(preview.Batch.ID, 1)
+	if err == nil || !strings.Contains(err.Error(), "已确认") {
+		t.Fatalf("重复确认应报「该批次已确认导入」，实际 %v", err)
+	}
+	if n := countServiceItems(t); n != 1 {
+		t.Fatalf("重复确认 MUST NOT 再写，实际 %d 条", n)
+	}
+}

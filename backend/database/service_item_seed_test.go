@@ -59,20 +59,20 @@ func findSeedItem(t *testing.T, db *gorm.DB, name string) models.BarberServiceIt
 // 那个 main 包，因此逐项校验 DefaultServiceItems == 黄金值 即等价于
 // 「两份清单逐项一致且恰好 14 项」。
 var seedDemoGolden = []models.ServiceItemSeedDef{
-	{"男士精剪", "剪发", 6800, 45, 1},
-	{"女士剪发", "剪发", 9800, 60, 2},
-	{"儿童剪发", "剪发", 4800, 30, 3},
-	{"刘海修剪", "剪发", 2800, 15, 4},
-	{"数码烫", "烫染", 59800, 180, 5},
-	{"气垫烫", "烫染", 69800, 180, 6},
-	{"全染", "烫染", 39800, 120, 7},
-	{"挑染", "烫染", 49800, 150, 8},
-	{"深层护理", "护理", 26800, 60, 9},
-	{"头皮养护", "护理", 19800, 45, 10},
-	{"蛋白矫正", "护理", 88800, 180, 11},
-	{"洗吹造型", "造型", 3800, 30, 12},
-	{"盘发造型", "造型", 16800, 60, 13},
-	{"修眉", "造型", 2800, 15, 14},
+	{Name: "男士精剪", Category: "剪发", PriceCents: 6800, DurationMinutes: 45, Sort: 1},
+	{Name: "女士剪发", Category: "剪发", PriceCents: 9800, DurationMinutes: 60, Sort: 2},
+	{Name: "儿童剪发", Category: "剪发", PriceCents: 4800, DurationMinutes: 30, Sort: 3},
+	{Name: "刘海修剪", Category: "剪发", PriceCents: 2800, DurationMinutes: 15, Sort: 4},
+	{Name: "数码烫", Category: "烫染", PriceCents: 59800, DurationMinutes: 180, Sort: 5},
+	{Name: "气垫烫", Category: "烫染", PriceCents: 69800, DurationMinutes: 180, Sort: 6},
+	{Name: "全染", Category: "烫染", PriceCents: 39800, DurationMinutes: 120, Sort: 7},
+	{Name: "挑染", Category: "烫染", PriceCents: 49800, DurationMinutes: 150, Sort: 8},
+	{Name: "深层护理", Category: "护理", PriceCents: 26800, DurationMinutes: 60, Sort: 9},
+	{Name: "头皮养护", Category: "护理", PriceCents: 19800, DurationMinutes: 45, Sort: 10},
+	{Name: "蛋白矫正", Category: "护理", PriceCents: 88800, DurationMinutes: 180, Sort: 11},
+	{Name: "洗吹造型", Category: "造型", PriceCents: 3800, DurationMinutes: 30, Sort: 12},
+	{Name: "盘发造型", Category: "造型", PriceCents: 16800, DurationMinutes: 60, Sort: 13},
+	{Name: "修眉", Category: "造型", PriceCents: 2800, DurationMinutes: 15, Sort: 14},
 }
 
 // Test_SeedDefaultServiceItems_DefinitionMatchesSeedDemo 单一来源提取正确：

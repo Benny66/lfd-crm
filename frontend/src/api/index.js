@@ -192,6 +192,20 @@ export const exportMembers = (params) =>
   request.get('/member_batch/export', { params, responseType: 'blob' })
 export const batchEditMembers = (data) => request.put('/member_batch/batch-edit', data)
 
+// ==================== 理发店：服务项目批量操作 ====================
+export const downloadServiceItemImportTemplate = () =>
+  request.get('/service_item_batch/template', { responseType: 'blob' })
+export const previewServiceItemImport = (file) => {
+  const form = new FormData()
+  form.append('file', file)
+  return request.post('/service_item_batch/imports', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+}
+export const confirmServiceItemImport = (id) => request.post(`/service_item_batch/imports/${id}/confirm`)
+export const exportServiceItems = (params) =>
+  request.get('/service_item_batch/export', { params, responseType: 'blob' })
+
 // ==================== 理发店：理发记录与照片 ====================
 export const getBarberHaircutList = (params) => request.get('/haircut_records', { params })
 export const getBarberHaircut = (id) => request.get(`/haircut_records/${id}`)

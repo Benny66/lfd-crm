@@ -158,6 +158,21 @@ func SetupRouter(r *gin.Engine) {
 		serviceItemGroup.DELETE("/:id", middleware.PermissionRequired("service_items:delete"), controllers.DeleteBarberServiceItem)
 	}
 
+	// 服务项目批量操作（openspec/changes/add-service-item-batch-ops）：与 /service_items
+	// 同一份数据，同样无归属维度，MUST NOT 挂 DataScope。
+	serviceItemBatchGroup := protected.Group("/service_item_batch")
+	{
+		serviceItemBatchGroup.GET("/template", middleware.PermissionRequired("service_items:view"), controllers.DownloadServiceItemImportTemplate)
+		serviceItemBatchGroup.GET("/export", middleware.PermissionRequired("service_items:view"), controllers.ExportServiceItems)
+		serviceItemBatchGroup.POST("/imports", middleware.PermissionRequired("service_items:edit"), controllers.PreviewServiceItemImport)
+		// 确认导入会新建项目，故同时要求 create 与 edit 两个权限。
+		serviceItemBatchGroup.POST("/imports/:id/confirm",
+			middleware.PermissionRequired("service_items:create"),
+			middleware.PermissionRequired("service_items:edit"),
+			controllers.ConfirmServiceItemImport,
+		)
+	}
+
 	storeConfigGroup := protected.Group("/store_config")
 	{
 		storeConfigGroup.GET("", middleware.PermissionRequired("store_config:view"), controllers.GetBarberStoreConfig)

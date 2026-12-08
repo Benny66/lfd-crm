@@ -482,3 +482,177 @@ func parseServiceItemStatus(s string) (int, bool) {
 		return 0, false
 	}
 }
+
+// ==================== 确认导入 ====================
+
+// ConfirmServiceItemImport 确认服务项目导入批次：单事务，只处理 Pending 行。
+//
+//   - 库内 0 匹配 → 新建：项目名称 / 价格取文件值，分类 / 时长 / 状态 / 排序留空取默认（状态默认上架、排序默认 0）；
+//   - 库内 1 匹配 → 只更新文件中填写的列，项目名称与价格必更新；
+//   - 失败行与跳过行 MUST NOT 写入；MUST NOT 触碰 barber_order_items。
+func ConfirmServiceItemImport(batchID, operatorID uint) (*ImportPreview, error) {
+	var batch models.BarberImportBatch
+	var rows []models.BarberImportRow
+
+	err := database.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.First(&batch, batchID).Error; err != nil {
+			return ErrImportBatchNotFound
+		}
+		// 会员导入入口 MUST NOT 操作服务项目批次，反之亦然。
+		if batch.BizType != models.ImportBizTypeServiceItem {
+			return ErrImportBatchNotFound
+		}
+		if batch.Status == models.ImportStatusConfirmed {
+			return errors.New("该批次已确认导入")
+		}
+		if batch.Status == models.ImportStatusRolledBack {
+			return errors.New("该批次已回滚")
+		}
+
+		if err := tx.Where("batch_id = ?", batch.ID).Order("row_no ASC").Find(&rows).Error; err != nil {
+			return err
+		}
+
+		// 二次查重：预览之后可能有其他入口建了同名项目，确认时以当前库为准重新计数。
+		pendingNames := make([]string, 0, len(rows))
+		for _, row := range rows {
+			if row.Result == models.ImportRowResultPending {
+				pendingNames = append(pendingNames, row.ItemName)
+			}
+		}
+		nameCounts, targetIDs, err := loadExistingServiceItemNames(tx, pendingNames)
+		if err != nil {
+			return err
+		}
+
+		for i := range rows {
+			row := &rows[i]
+			if row.Result != models.ImportRowResultPending {
+				continue // 失败与跳过的行 MUST NOT 写入
+			}
+
+			switch nameCounts[row.ItemName] {
+			case 0:
+				item, err := createServiceItemFromImportRow(tx, *row)
+				if err != nil {
+					return err
+				}
+				row.AccountID = item.ID
+			case 1:
+				id := targetIDs[row.ItemName]
+				if err := updateServiceItemFromImportRow(tx, id, *row); err != nil {
+					return err
+				}
+				row.AccountID = id
+			default:
+				row.Result = models.ImportRowResultFailed
+				row.ErrorMsg = serviceItemMsgDBAmbiguous
+				if err := updateServiceItemImportRowResult(tx, row); err != nil {
+					return err
+				}
+				continue
+			}
+
+			// 本行落库后该项目名在库中已唯一，后续同名行只更新不走新建。
+			nameCounts[row.ItemName] = 1
+			if targetIDs == nil {
+				targetIDs = map[string]uint{}
+			}
+			targetIDs[row.ItemName] = row.AccountID
+
+			row.Result = models.ImportRowResultSuccess
+			row.ErrorMsg = ""
+			if err := updateServiceItemImportRowResult(tx, row); err != nil {
+				return err
+			}
+		}
+
+		if err := recountBatch(tx, &batch, rows); err != nil {
+			return err
+		}
+		confirmedAt := time.Now()
+		if err := tx.Model(&models.BarberImportBatch{}).Where("id = ?", batch.ID).Updates(map[string]interface{}{
+			"status":       models.ImportStatusConfirmed,
+			"confirmed_at": confirmedAt,
+		}).Error; err != nil {
+			return err
+		}
+		batch.Status = models.ImportStatusConfirmed
+		batch.ConfirmedAt = &confirmedAt
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	WriteBarberAuditLog(BarberAuditInput{
+		Action:     models.BarberAuditActionImportConfirm,
+		TargetType: models.BarberAuditTargetImportBatch,
+		TargetID:   batch.ID,
+		TargetNo:   batch.BatchNo,
+		AfterValue: mustJSON(map[string]interface{}{
+			"biz_type":     batch.BizType,
+			"file_name":    batch.FileName,
+			"success_rows": batch.SuccessRows,
+			"failed_rows":  batch.FailedRows,
+			"skipped_rows": batch.SkippedRows,
+		}),
+		Reason:     "服务项目导入确认",
+		OperatorID: operatorID,
+	})
+
+	return &ImportPreview{Batch: batch, Rows: rows}, nil
+}
+
+// createServiceItemFromImportRow 按文件值新建服务项目；留空列取默认（状态上架、时长 0、排序 0）。
+func createServiceItemFromImportRow(tx *gorm.DB, row models.BarberImportRow) (*models.BarberServiceItem, error) {
+	item := models.BarberServiceItem{
+		Name:       row.ItemName,
+		Category:   row.ItemCategory,
+		PriceCents: row.ItemPriceCents,
+		Status:     models.ServiceItemStatusOn,
+	}
+	if row.ItemDurationMinutes != serviceItemBlank {
+		item.DurationMinutes = row.ItemDurationMinutes
+	}
+	if row.ItemStatus != serviceItemBlank {
+		item.Status = row.ItemStatus
+	}
+	if row.ItemSort != serviceItemBlank {
+		item.Sort = row.ItemSort
+	}
+	if err := tx.Create(&item).Error; err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+// updateServiceItemFromImportRow 只更新文件中填写的列；留空列保持原值。
+func updateServiceItemFromImportRow(tx *gorm.DB, id uint, row models.BarberImportRow) error {
+	updates := map[string]interface{}{
+		"name":        row.ItemName,
+		"price_cents": row.ItemPriceCents,
+	}
+	if row.ItemCategory != "" {
+		updates["category"] = row.ItemCategory
+	}
+	if row.ItemDurationMinutes != serviceItemBlank {
+		updates["duration_minutes"] = row.ItemDurationMinutes
+	}
+	if row.ItemStatus != serviceItemBlank {
+		updates["status"] = row.ItemStatus
+	}
+	if row.ItemSort != serviceItemBlank {
+		updates["sort"] = row.ItemSort
+	}
+	return tx.Model(&models.BarberServiceItem{}).Where("id = ?", id).Updates(updates).Error
+}
+
+// updateServiceItemImportRowResult 回写单行结果（account_id 列在服务项目批次里记目标项目 id）。
+func updateServiceItemImportRowResult(tx *gorm.DB, row *models.BarberImportRow) error {
+	return tx.Model(&models.BarberImportRow{}).Where("id = ?", row.ID).Updates(map[string]interface{}{
+		"result":     row.Result,
+		"error_msg":  row.ErrorMsg,
+		"account_id": row.AccountID,
+	}).Error
+}

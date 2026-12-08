@@ -23,10 +23,17 @@ const routes = [
         redirect: '/system/user',
         children: [
           {
+            // 部门管理暂无业务接入（理发店无多级组织），入口隐藏、路由保留可直达，
+            // 见 openspec/changes/hide-department-management；恢复只需去掉 meta.hidden。
             path: 'dept',
             name: 'SystemDept',
             component: () => import('@/views/system/dept/index.vue'),
-            meta: { title: '部门管理', icon: 'OfficeBuilding', permission: 'departments:view' },
+            meta: {
+              title: '部门管理',
+              icon: 'OfficeBuilding',
+              permission: 'departments:view',
+              hidden: true,
+            },
           },
           {
             path: 'user',

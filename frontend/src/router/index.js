@@ -12,61 +12,10 @@ const routes = [
   {
     path: '/',
     component: Layout,
-    redirect: '/system/user',
+    // 根路径不写静态 redirect：落点由守卫 resolveLandingPath() 按权限选择
+    // （统计报表优先 → 菜单顺序首个有权限的可见叶子 → 403），见
+    // openspec/changes/fix-default-landing-and-menu-order。
     children: [
-      {
-        // 系统管理分组：纯容器，无 component/name，仅承载子路由（见 menu-grouping D1/D2）
-        path: 'system',
-        meta: { title: '系统管理', icon: 'Setting' },
-        // 系统管理下没有「首页」叶子（path: ''），故用 redirect 兜底直达 /system 的访问
-        // 不被 404——满足 menu-grouping ESLint 规则「分组可达」要求。
-        redirect: '/system/user',
-        children: [
-          {
-            // 部门管理暂无业务接入（理发店无多级组织），入口隐藏、路由保留可直达，
-            // 见 openspec/changes/hide-department-management；恢复只需去掉 meta.hidden。
-            path: 'dept',
-            name: 'SystemDept',
-            component: () => import('@/views/system/dept/index.vue'),
-            meta: {
-              title: '部门管理',
-              icon: 'OfficeBuilding',
-              permission: 'departments:view',
-              hidden: true,
-            },
-          },
-          {
-            path: 'user',
-            name: 'SystemUser',
-            component: () => import('@/views/system/user/index.vue'),
-            meta: { title: '用户管理', icon: 'User', permission: 'users:view' },
-          },
-          {
-            path: 'role',
-            name: 'SystemRole',
-            component: () => import('@/views/system/role/index.vue'),
-            meta: { title: '角色管理', icon: 'UserFilled', permission: 'roles:view' },
-          },
-          {
-            path: 'permission',
-            name: 'SystemPermission',
-            component: () => import('@/views/system/permission/index.vue'),
-            meta: { title: '权限管理', icon: 'Key', permission: 'permissions:view' },
-          },
-          {
-            path: 'dict',
-            name: 'SystemDict',
-            component: () => import('@/views/system/dict/index.vue'),
-            meta: { title: '字典管理', icon: 'Collection', permission: 'dict:view' },
-          },
-          {
-            path: 'log',
-            name: 'SystemLog',
-            component: () => import('@/views/system/log/index.vue'),
-            meta: { title: '操作日志', icon: 'Document', permission: 'logs:view' },
-          },
-        ],
-      },
       // 理发店业务：按功能域分为五个分组（openspec/changes/barber-menu-regroup）
       // 分组容器只承担菜单归类，叶子的 path 写成绝对路径，保证 /barber/xxx 寻址与权限码零变更。
       // 新增理发店页面时按功能域归入下面某个分组，不得再建「理发店」大分组（护栏限制单组 ≤6 叶子）。
@@ -157,19 +106,19 @@ const routes = [
       {
         path: 'barber/data',
         meta: { title: '数据', icon: 'DataAnalysis' },
-        redirect: '/barber/import',
+        redirect: '/barber/report',
         children: [
-          {
-            path: '/barber/import',
-            name: 'BarberImport',
-            component: () => import('@/views/barber/import/index.vue'),
-            meta: { title: '存量导入', icon: 'Upload', permission: 'import_batches:view' },
-          },
           {
             path: '/barber/report',
             name: 'BarberReport',
             component: () => import('@/views/barber/report/index.vue'),
             meta: { title: '统计报表', icon: 'TrendCharts', permission: 'reports:view' },
+          },
+          {
+            path: '/barber/import',
+            name: 'BarberImport',
+            component: () => import('@/views/barber/import/index.vue'),
+            meta: { title: '存量导入', icon: 'Upload', permission: 'import_batches:view' },
           },
         ],
       },
@@ -189,6 +138,59 @@ const routes = [
             name: 'BarberStaff',
             component: () => import('@/views/barber/staff/index.vue'),
             meta: { title: '员工管理', icon: 'UserFilled', permission: 'staff:view' },
+          },
+        ],
+      },
+      {
+        // 系统管理分组：纯容器，无 component/name，仅承载子路由（见 menu-grouping D1/D2）
+        path: 'system',
+        meta: { title: '系统管理', icon: 'Setting' },
+        // 系统管理下没有「首页」叶子（path: ''），故用 redirect 兜底直达 /system 的访问
+        // 不被 404——满足 menu-grouping ESLint 规则「分组可达」要求。
+        redirect: '/system/user',
+        children: [
+          {
+            // 部门管理暂无业务接入（理发店无多级组织），入口隐藏、路由保留可直达，
+            // 见 openspec/changes/hide-department-management；恢复只需去掉 meta.hidden。
+            path: 'dept',
+            name: 'SystemDept',
+            component: () => import('@/views/system/dept/index.vue'),
+            meta: {
+              title: '部门管理',
+              icon: 'OfficeBuilding',
+              permission: 'departments:view',
+              hidden: true,
+            },
+          },
+          {
+            path: 'user',
+            name: 'SystemUser',
+            component: () => import('@/views/system/user/index.vue'),
+            meta: { title: '用户管理', icon: 'User', permission: 'users:view' },
+          },
+          {
+            path: 'role',
+            name: 'SystemRole',
+            component: () => import('@/views/system/role/index.vue'),
+            meta: { title: '角色管理', icon: 'UserFilled', permission: 'roles:view' },
+          },
+          {
+            path: 'permission',
+            name: 'SystemPermission',
+            component: () => import('@/views/system/permission/index.vue'),
+            meta: { title: '权限管理', icon: 'Key', permission: 'permissions:view' },
+          },
+          {
+            path: 'dict',
+            name: 'SystemDict',
+            component: () => import('@/views/system/dict/index.vue'),
+            meta: { title: '字典管理', icon: 'Collection', permission: 'dict:view' },
+          },
+          {
+            path: 'log',
+            name: 'SystemLog',
+            component: () => import('@/views/system/log/index.vue'),
+            meta: { title: '操作日志', icon: 'Document', permission: 'logs:view' },
           },
         ],
       },
@@ -214,6 +216,26 @@ const router = createRouter({
   routes,
 })
 
+// 落地页解析：统计报表优先；无报表权限时按菜单顺序取第一个有权限的可见叶子。
+//
+// 候选来自路由表本身（children 顺序即菜单顺序），MUST NOT 另建「首页候选」清单——
+// 新增模块后回退顺序自动跟随菜单。见
+// openspec/changes/fix-default-landing-and-menu-order。
+function resolveLandingPath() {
+  const appStore = useAppStore()
+  if (appStore.hasPermission('reports:view')) return '/barber/report'
+
+  const root = router.options.routes.find((r) => r.path === '/')
+  for (const group of (root && root.children) || []) {
+    for (const leaf of group.children || []) {
+      if (leaf.meta && leaf.meta.hidden) continue
+      const code = leaf.meta && leaf.meta.permission
+      if (code && appStore.hasPermission(code)) return leaf.path
+    }
+  }
+  return '/403'
+}
+
 // 路由守卫
 router.beforeEach((to, from, next) => {
   // 系统名称优先取后端配置，路由守卫早于 store 初始化时用产品名兜底
@@ -236,6 +258,13 @@ router.beforeEach((to, from, next) => {
   // 未登录访问受保护路由 → 登录页
   if (!token) {
     next('/login')
+    return
+  }
+
+  // 根路径（登录默认落点）：按权限解析，报表优先，一个可用页面都没有才进 403。
+  // 只接管 '/' 本身；主动访问无权限的具体路由仍走下面的 403 分支。
+  if (to.path === '/') {
+    next(resolveLandingPath())
     return
   }
 

@@ -329,6 +329,11 @@ func initBaseData() {
 		syncRolePermissions(userRole.ID, viewPermissions)
 	}
 
+	// 三个默认岗位角色与配套账号、员工档案（openspec/changes/add-default-staff-roles）。
+	// MUST 放在 syncPermissions 之后：角色权限分配依赖 permissions 表已有记录。
+	// 幂等：角色按 code、账号按 username、员工按 user_id；已存在的记录一律不动。
+	initDefaultStaffAccounts()
+
 	initBarberBaseData()
 }
 

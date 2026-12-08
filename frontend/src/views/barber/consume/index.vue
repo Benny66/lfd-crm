@@ -140,9 +140,10 @@
                   :disabled="isEdit"
                   placeholder="选择次卡"
                   style="width: 130px"
+                  @change="onCardSelect(row)"
                 >
                   <el-option
-                    v-for="c in availableCards"
+                    v-for="c in cardsForRow(row)"
                     :key="c.id"
                     :label="`${c.item_name}（剩 ${c.remaining_times}）`"
                     :value="c.id"
@@ -153,7 +154,7 @@
                   :min="1"
                   size="small"
                   class="ml8"
-                  :disabled="isEdit"
+                  :disabled="isEdit || !!row.card_id"
                 />
               </template>
               <span v-else class="muted">-</span>
@@ -245,7 +246,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
@@ -305,12 +306,69 @@ const receivable = computed(() =>
     0,
   ),
 )
-const allocated = computed(() =>
-  form.payments.reduce((sum, p) => sum + (p.method === 6 ? 0 : toCents(p.amount_yuan)), 0),
-)
+const allocated = computed(() => form.payments.reduce((sum, p) => sum + toCents(p.amount_yuan), 0))
 const diff = computed(() => receivable.value - allocated.value)
 const availableCards = computed(() =>
   allCards.value.filter((c) => !memberAccountId.value || c.account_id === memberAccountId.value),
+)
+
+// 次卡支付金额口径与后端 validateCardPayments 一致：取卡绑定项目在订单中的明细小计
+// （单价 × 数量 − 行折扣），后端用 matched.SubtotalCents 计入合计并校验总额，前端均摊售价会必然 400。
+function cardSubtotalCents(card) {
+  if (!card) return 0
+  const row = selectedServices.value.find((r) => r.id === card.item_id)
+  if (!row) return 0
+  return Math.max(0, row.price_cents * row.qty - toCents(row.discount_yuan))
+}
+
+// 可用卡 = 账户有效卡 ∩ 绑定项目在订单中 ∩ 未被其它次卡行占用。
+function cardsForRow(row) {
+  const taken = form.payments
+    .filter((p) => p !== row && p.method === 6 && p.card_id > 0)
+    .map((p) => p.card_id)
+  return availableCards.value.filter(
+    (c) => !taken.includes(c.id) && selectedServices.value.some((r) => r.id === c.item_id),
+  )
+}
+
+function onCardSelect(row) {
+  const card = availableCards.value.find((c) => c.id === row.card_id)
+  if (!card) {
+    row.amount_yuan = 0
+    row.card_times = 0
+    return
+  }
+  const subtotal = cardSubtotalCents(card)
+  const svc = selectedServices.value.find((r) => r.id === card.item_id)
+  // 后端要求整行核销（明细数量 === 扣减次数），次数直接锁定为明细数量。
+  row.card_times = svc ? svc.qty : 0
+  row.amount_yuan = Number(yuan(subtotal))
+  if (subtotal <= 0) {
+    ElMessage.warning('次卡绑定项目不在本单，或该行金额为 0，请先选择项目与数量')
+  }
+}
+
+// 项目数量/勾选变化后，已选次卡行的金额与次数必须跟着重算（次数 == 明细数量）；
+// 项目被取消勾选时清空该次卡行，避免提交出必然失败的请求。
+watch(
+  selectedServices,
+  (rows) => {
+    form.payments.forEach((p) => {
+      if (p.method !== 6 || !p.card_id) return
+      const card = availableCards.value.find((c) => c.id === p.card_id)
+      if (!card) return
+      const row = rows.find((r) => r.id === card.item_id)
+      if (!row) {
+        p.card_id = 0
+        p.card_times = 0
+        p.amount_yuan = 0
+        return
+      }
+      p.card_times = row.qty
+      p.amount_yuan = Number(yuan(cardSubtotalCents(card)))
+    })
+  },
+  { deep: true },
 )
 const canSubmit = computed(() => {
   if (pageLoading.value || submitting.value) return false
@@ -357,12 +415,17 @@ function addPayment(method) {
 }
 
 function onPayMethodChange(row) {
+  row.card_id = 0
+  row.card_times = 0
   if (row.method === 6) {
     row.amount_yuan = 0
-  } else {
-    row.card_id = 0
-    row.card_times = 0
+    return
   }
+  const others = form.payments.reduce(
+    (sum, p) => (p === row ? sum : sum + toCents(p.amount_yuan)),
+    0,
+  )
+  row.amount_yuan = Number(yuan(Math.max(0, receivable.value - others)))
 }
 
 async function loadForEdit(id) {
@@ -426,7 +489,8 @@ function buildPayload(edit) {
     })),
     payments: form.payments.map((p) => ({
       method: Number(p.method),
-      amount_cents: p.method === 6 ? 0 : toCents(p.amount_yuan),
+      // 次卡行金额已按明细小计折算，必须原样上报，否则后端「支付合计 ≠ 应收」会拒单。
+      amount_cents: toCents(p.amount_yuan),
       card_id: Number(p.card_id || 0),
       card_times: Number(p.card_times || 0),
     })),

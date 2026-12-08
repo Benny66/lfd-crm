@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint . --config ../eslint.config.js",
-    "smoke:guide": "node scripts/smoke-guide.mjs"
+    "smoke:guide": "node scripts/smoke-guide.mjs",
+    "smoke:forms": "node scripts/smoke-payment-forms.mjs"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",

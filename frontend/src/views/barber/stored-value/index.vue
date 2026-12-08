@@ -134,8 +134,23 @@
         <el-form-item label="账户ID" required>
           <el-input-number v-model="rechargeForm.account_id" :min="1" />
         </el-form-item>
-        <el-form-item label="经办成员ID">
-          <el-input-number v-model="rechargeForm.member_id" :min="0" />
+        <el-form-item label="经办成员" required>
+          <el-select
+            v-model="rechargeForm.member_id"
+            placeholder="按账户自动带出，可切换"
+            style="width: 100%"
+            :loading="rechargeMembersLoading"
+          >
+            <el-option
+              v-for="m in rechargeMembers"
+              :key="m.id"
+              :label="`${m.name}（${relationLabel(m.relation)}，ID ${m.id}）`"
+              :value="m.id"
+            />
+          </el-select>
+          <div v-if="!rechargeMembersLoading && !rechargeMembers.length" class="member-hint">
+            账户 {{ rechargeForm.account_id }} 下暂无成员，请先确认账户 ID
+          </div>
         </el-form-item>
         <el-form-item label="本金(元)" required>
           <el-input-number v-model="rechargeForm.principal_yuan" :min="0.01" :precision="2" :step="100" />
@@ -241,7 +256,7 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAppStore } from '@/stores/app'
 import {
@@ -249,12 +264,13 @@ import {
   createBarberRecharge,
   exportBarberBalance,
   getBarberBalanceLedgerList,
+  getBarberMemberList,
   getBarberRechargeList,
   getBarberStoreConfig,
   markBarberLedgerNotified,
   refundBarberRecharge,
 } from '@/api'
-import { fmtTime, RECHARGE_PAY_METHOD_OPTIONS, balanceChangeLabel, rechargePayMethodLabel, toCents, yuan } from '@/utils/barber'
+import { fmtTime, RECHARGE_PAY_METHOD_OPTIONS, balanceChangeLabel, rechargePayMethodLabel, relationLabel, toCents, yuan } from '@/utils/barber'
 
 const appStore = useAppStore()
 
@@ -268,6 +284,8 @@ const subjectType = ref(1)
 const query = reactive({ page: 1, page_size: 10, account_id: null, start: '', end: '' })
 
 const rechargeVisible = ref(false)
+const rechargeMembers = ref([])
+const rechargeMembersLoading = ref(false)
 const rechargeForm = reactive({
   account_id: 1,
   member_id: 0,
@@ -336,10 +354,74 @@ async function openRecharge() {
   const cfg = await getBarberStoreConfig()
   subjectType.value = cfg.data.subject_type
   rechargeForm.share_notified = false
+  rechargeForm.member_id = 0
+  rechargeMembers.value = []
   rechargeVisible.value = true
+  await loadRechargeMembers()
+}
+
+// 经办成员必须来自该账户：账户 ID 是手输的，做 400ms 防抖，并对回包校验账户未再变化。
+// 用 watch 而不是 el-input-number 的 @change：后者只在失焦/步进时触发，
+// 通过弹窗打开、程序化赋值等路径改账户时不会带出成员，会退回「成员 0 直接提交」的老问题。
+let memberLoadTimer = null
+let memberLoadSeq = 0
+
+watch(
+  () => rechargeForm.account_id,
+  () => {
+    if (!rechargeVisible.value) return
+    rechargeForm.member_id = 0
+    rechargeMembers.value = []
+    if (memberLoadTimer) clearTimeout(memberLoadTimer)
+    memberLoadTimer = setTimeout(() => {
+      memberLoadTimer = null
+      loadRechargeMembers()
+    }, 400)
+  },
+)
+
+async function loadRechargeMembers() {
+  const accountId = Number(rechargeForm.account_id || 0)
+  if (!accountId) {
+    rechargeMembers.value = []
+    return
+  }
+  const seq = ++memberLoadSeq
+  rechargeMembersLoading.value = true
+  try {
+    const res = await getBarberMemberList({ page: 1, page_size: 100, account_id: accountId })
+    if (seq !== memberLoadSeq) return // 账户已再次变化，丢弃过期回包
+    if (Number(rechargeForm.account_id || 0) !== accountId) return
+    const rows = res.data?.list || []
+    rechargeMembers.value = rows
+    // 默认「本人」（relation = 1），没有本人取第一个；已手动选过则不覆盖。
+    if (!rechargeForm.member_id) {
+      const owner = rows.find((m) => m.relation === 1) || rows[0]
+      rechargeForm.member_id = owner ? owner.id : 0
+    }
+  } catch (e) {
+    if (seq === memberLoadSeq) {
+      rechargeMembers.value = []
+      ElMessage.error(e?.message || '账户成员加载失败')
+    }
+  } finally {
+    if (seq === memberLoadSeq) rechargeMembersLoading.value = false
+  }
 }
 
 async function submitRecharge() {
+  if (!rechargeForm.account_id) {
+    ElMessage.warning('请填写账户 ID')
+    return
+  }
+  if (!rechargeForm.member_id) {
+    ElMessage.warning('请选择经办成员')
+    return
+  }
+  if (!rechargeForm.principal_yuan || rechargeForm.principal_yuan <= 0) {
+    ElMessage.warning('充值本金必须大于 0')
+    return
+  }
   if (!rechargeForm.share_notified) {
     ElMessage.warning('请先勾选共享告知')
     return
@@ -363,6 +445,9 @@ async function submitRecharge() {
     ElMessage.success('充值成功')
     rechargeVisible.value = false
     fetchList()
+  } catch (e) {
+    // 后端 message 已是可读中文，直接透出；弹窗保持打开以便修改。
+    ElMessage.error(e?.message || '充值失败')
   } finally {
     saving.value = false
   }
@@ -466,5 +551,11 @@ onMounted(fetchList)
 }
 .mb12 {
   margin-bottom: 12px;
+}
+.member-hint {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--el-color-warning);
+  line-height: 1.4;
 }
 </style>

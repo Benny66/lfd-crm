@@ -131,13 +131,14 @@
     <van-popup v-model:show="cardPickerVisible" position="bottom" round>
       <van-cell-group title="选择次卡">
         <van-cell
-          v-for="c in cards"
+          v-for="c in pickerCards"
           :key="c.id"
           :title="`${c.item_name}（剩 ${c.remaining_times} 次）`"
           :label="c.card_no"
           is-link
           @click="pickCard(c)"
         />
+        <van-empty v-if="!pickerCards.length" description="本单项目暂无可用的次卡" />
       </van-cell-group>
     </van-popup>
 
@@ -154,7 +155,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import {
@@ -275,6 +276,28 @@ function cardLabel(cardId) {
   return c ? `${c.item_name}（剩 ${c.remaining_times} 次）` : '-'
 }
 
+// 次卡金额口径与后端 validateCardPayments 一致：取卡绑定项目在订单中的明细小计
+// （单价 × 数量），后端用 matched.SubtotalCents 计入合计并校验总额；前端不折算就永远凑不平差额。
+function cardSubtotalCents(card) {
+  if (!card) return 0
+  const li = orderItems.value.find((x) => x.item_id === card.item_id)
+  const it = items.value.find((x) => x.id === card.item_id)
+  if (!li || !it) return 0
+  return it.price_cents * li.qty
+}
+
+// 可用卡 = 账户有效卡 ∩ 绑定项目在订单中 ∩ 未被其它次卡行占用。
+function availableCardsFor(idx) {
+  const taken = payments.value
+    .filter((p, i) => i !== idx && p.method === 6 && p.card_id)
+    .map((p) => p.card_id)
+  return cards.value.filter(
+    (c) => !taken.includes(c.id) && orderItems.value.some((li) => li.item_id === c.item_id),
+  )
+}
+
+const pickerCards = computed(() => availableCardsFor(pendingCardIdx.value))
+
 function openCardPicker(idx) {
   pendingCardIdx.value = idx
   cardPickerVisible.value = true
@@ -282,13 +305,36 @@ function openCardPicker(idx) {
 
 function pickCard(card) {
   const p = payments.value[pendingCardIdx.value]
+  if (!p) return
   p.card_id = card.id
-  // 次卡金额由后端按明细计算，前端只登记次数
-  p.card_times = orderItems.value
-    .filter((li) => li.item_id === card.item_id)
-    .reduce((s, li) => s + li.qty, 0)
+  // 后端要求整行核销（明细数量 === 扣减次数），次数锁定为明细数量。
+  const li = orderItems.value.find((x) => x.item_id === card.item_id)
+  p.card_times = li ? li.qty : 0
+  p.amount_yuan = Number(yuan(cardSubtotalCents(card)))
   cardPickerVisible.value = false
 }
+
+// 项目数量变化或取消勾选后，次卡行的金额/次数必须跟着重算，项目没了就清空该行。
+watch(
+  orderItems,
+  (list) => {
+    payments.value.forEach((p) => {
+      if (p.method !== 6 || !p.card_id) return
+      const card = cards.value.find((c) => c.id === p.card_id)
+      if (!card) return
+      const li = list.find((x) => x.item_id === card.item_id)
+      if (!li) {
+        p.card_id = 0
+        p.card_times = 0
+        p.amount_yuan = 0
+        return
+      }
+      p.card_times = li.qty
+      p.amount_yuan = Number(yuan(cardSubtotalCents(card)))
+    })
+  },
+  { deep: true },
+)
 
 async function fetchContext() {
   loading.value = true

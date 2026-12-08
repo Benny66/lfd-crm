@@ -52,9 +52,21 @@ for (const [file, token] of Object.entries(flow)) {
   check(`${file} 的开单链路未使用 ${token}`, read(file).includes(token))
 }
 
+// 6. 次卡支付必须能凑平差额：金额按明细小计折算、次数对齐明细数量、卡按订单项目过滤
+const checkout = read('src/views/barber/Checkout.vue')
+check('Checkout 缺少 cardSubtotalCents 折算函数', checkout.includes('function cardSubtotalCents'))
+check('Checkout 缺少 availableCardsFor 可选卡过滤', checkout.includes('function availableCardsFor'))
+check('Checkout 选卡后未回写金额', checkout.includes('p.amount_yuan = Number(yuan(cardSubtotalCents(card)))'))
+check('Checkout 未按明细数量锁定扣次', checkout.includes('p.card_times = li ? li.qty : 0'))
+check('Checkout 次卡选择器未用过滤后的列表', checkout.includes('v-for="c in pickerCards"'))
+check(
+  'Checkout 仍未把次卡金额计入已分配',
+  !checkout.includes('payments.value.reduce((sum, p) => sum + (p.method === 6 ? 0 : toCents(p.amount_yuan)), 0)'),
+)
+
 if (failures.length) {
   console.error('smoke:workbench 失败：')
   failures.forEach((f) => console.error(`  - ${f}`))
   process.exit(1)
 }
-console.log('smoke:workbench 通过：4 个 tab 根路由 / 导航分流 / 首页三区块 / 开单链路 replace')
+console.log('smoke:workbench 通过：4 个 tab 根路由 / 导航分流 / 首页三区块 / 开单链路 replace / 次卡折算')

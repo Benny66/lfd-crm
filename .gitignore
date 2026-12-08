@@ -61,3 +61,6 @@ backend/services/uploads/
 
 # 解压后的发布包目录
 lfd-crm-deploy-*/
+
+# openspec 归档自动生成的规格备份（覆盖式快照，不需要版本化）
+openspec/specs/**/spec.md.bak

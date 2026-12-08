@@ -66,6 +66,8 @@ function handleLogout() {
 <style scoped>
 .mine-page {
   min-height: 100%;
+  /* 底部导航是 fixed 的，tab 根页需要给它留出高度 + iOS 安全区 */
+  padding-bottom: calc(72px + env(safe-area-inset-bottom));
 }
 .profile {
   display: flex;

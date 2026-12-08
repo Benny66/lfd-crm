@@ -1,96 +1,394 @@
 <template>
   <div class="home-page">
-    <van-nav-bar :title="systemName">
-      <template #left>
-        <!-- 28px 方形槽位放横向字标会缩成一条，改用方形标志 -->
-        <van-image
-          v-if="appStore.logoMarkAvailable"
-          :src="appStore.logoMark || appStore.logo"
-          width="28"
-          height="28"
-          fit="contain"
-        />
-      </template>
-    </van-nav-bar>
-
-    <div class="welcome">
-      <!-- 60px 小尺寸槽位同理用方形标志；用圆角方形而非正圆，避免圆形裁掉剪刀的两端 -->
-      <van-image
-        v-if="appStore.logoMarkAvailable"
-        :radius="12"
-        width="60"
-        height="60"
-        :src="appStore.logoMark || appStore.logo"
-        @error="appStore.markLogoFailed()"
-      />
-      <div v-else class="avatar-fallback">
-        {{ (userInfo?.real_name || userInfo?.username || 'U').charAt(0) }}
+    <header class="hero">
+      <div class="hero-top">
+        <div class="hero-text">
+          <div class="hello">你好，{{ userName }}</div>
+          <div class="store">{{ systemName }} · {{ todayText }}</div>
+        </div>
+        <span v-if="appStore.logoMarkAvailable" class="hero-logo">
+          <van-image :src="appStore.logoMark || appStore.logo" width="34" height="34" fit="contain" />
+        </span>
       </div>
-      <div class="welcome-text">
-        <div class="name">{{ userInfo?.real_name || userInfo?.username || '未登录' }}</div>
-        <div class="desc">欢迎使用{{ systemName }}移动端</div>
+
+      <div class="overview" data-anchor="home-overview">
+        <div class="metric">
+          <div class="metric-value">{{ summaryLoading ? '—' : summary.order_count }}</div>
+          <div class="metric-label">今日单数</div>
+        </div>
+        <div class="metric">
+          <div class="metric-value">¥{{ summaryLoading ? '—' : yuan(summary.paid_cents) }}</div>
+          <div class="metric-label">今日实收</div>
+        </div>
+        <div class="metric">
+          <div class="metric-value">{{ summaryLoading ? '—' : summary.pending_count }}</div>
+          <div class="metric-label">待支付</div>
+        </div>
       </div>
-    </div>
+    </header>
 
-    <van-cell-group inset title="理发店">
-      <van-cell title="新客登记" icon="add-o" is-link to="/barber/register" />
-      <van-cell title="成员查档" icon="search" is-link to="/barber/members" />
-      <van-cell title="储值充值" icon="balance-o" is-link to="/barber/members?redirect=recharge" />
-      <van-cell title="购买次卡" icon="coupon-o" is-link to="/barber/members?redirect=buy-card" />
-      <van-cell title="余额流水" icon="orders-o" is-link to="/barber/members?redirect=balance-ledger" />
-    </van-cell-group>
+    <section class="grid" data-anchor="home-grid">
+      <button
+        v-for="a in actions"
+        :key="a.key"
+        type="button"
+        class="grid-item"
+        @click="router.push(a.to)"
+      >
+        <span class="grid-icon" :style="{ background: a.bg, color: a.color }">
+          <van-icon :name="a.icon" size="24" />
+        </span>
+        <span class="grid-label">{{ a.label }}</span>
+      </button>
+    </section>
 
-    <van-cell-group inset title="常用功能">
-      <van-cell title="我的信息" icon="user-o" is-link to="/mine" />
-      <van-cell title="关于系统" icon="info-o" :value="'v1.0.0'" />
-    </van-cell-group>
+    <section class="recent" data-anchor="home-recent">
+      <div class="section-head">
+        <span class="section-title">今日订单</span>
+        <span class="section-more" @click="router.push('/barber/orders')">查看全部</span>
+      </div>
+
+      <div v-if="recentLoading" class="state">加载中…</div>
+      <div v-else-if="!recent.length" class="state">
+        今天还没有开单
+        <van-button
+          v-if="canCreateOrder"
+          size="small"
+          type="primary"
+          class="state-btn"
+          @click="startOrder"
+        >
+          去开单
+        </van-button>
+      </div>
+      <div v-else class="cards">
+        <div v-for="o in recent" :key="o.id" class="card" @click="openMember(o)">
+          <div class="card-main">
+            <div class="card-title">{{ o.member_name || '未命名成员' }}</div>
+            <div class="card-sub">
+              {{ o.stylist_name || '未指定' }} · {{ formatTime(o.paid_at || o.created_at) }}
+            </div>
+          </div>
+          <div class="card-side">
+            <div class="card-amount">¥{{ yuan(o.paid_cents) }}</div>
+            <van-tag :type="orderStatusTag(o.status)" plain>{{ orderStatusLabel(o.status) }}</van-tag>
+          </div>
+        </div>
+      </div>
+    </section>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
+import { getBarberOrderList, getTodaySummary } from '@/api'
+import {
+  dateRangeParam,
+  fmtTime as formatTime,
+  orderStatusLabel,
+  orderStatusTag,
+  yuan,
+} from '@/utils/barber'
 
+const router = useRouter()
 const appStore = useAppStore()
+
 const userInfo = computed(() => appStore.userInfo)
+const userName = computed(() => userInfo.value?.real_name || userInfo.value?.username || '店员')
 const systemName = computed(() => appStore.systemName || 'LFD CRM')
+const todayText = computed(() => {
+  const d = new Date()
+  const week = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()]
+  return `${d.getMonth() + 1}月${d.getDate()}日 周${week}`
+})
+
+const summary = ref({ order_count: 0, paid_cents: 0, pending_count: 0 })
+const summaryLoading = ref(true)
+const recent = ref([])
+const recentLoading = ref(true)
+
+const canCreateOrder = computed(() => appStore.hasPermission('orders:create'))
+
+// 宫格只放用户真能进的入口：无权限的项直接不渲染，避免点进去撞 403。
+const ALL_ACTIONS = [
+  {
+    key: 'checkout',
+    label: '开单',
+    icon: 'cashier-o',
+    permission: 'orders:create',
+    bg: '#e8f3ff',
+    color: '#1989fa',
+    to: { name: 'BarberMemberSearch', query: { redirect: 'checkout' } },
+  },
+  {
+    key: 'members',
+    label: '客户查档',
+    icon: 'search',
+    permission: 'members:view',
+    bg: '#f0efff',
+    color: '#6c5ce7',
+    to: '/barber/members',
+  },
+  {
+    key: 'register',
+    label: '新客登记',
+    icon: 'add-o',
+    permission: 'members:create',
+    bg: '#e8f8ee',
+    color: '#07c160',
+    to: '/barber/register',
+  },
+  {
+    key: 'recharge',
+    label: '储值充值',
+    icon: 'balance-o',
+    permission: 'recharges:create',
+    bg: '#fff7e6',
+    color: '#ffb400',
+    to: { name: 'BarberMemberSearch', query: { redirect: 'recharge' } },
+  },
+  {
+    key: 'haircut',
+    label: '记一笔',
+    icon: 'records',
+    permission: 'haircut_records:create',
+    bg: '#fff2e8',
+    color: '#ff8f1f',
+    to: { name: 'BarberMemberSearch', query: { redirect: 'haircut' } },
+  },
+  {
+    key: 'orders',
+    label: '全部订单',
+    icon: 'orders-o',
+    permission: 'orders:view',
+    bg: '#eef6ff',
+    color: '#3a86ff',
+    to: '/barber/orders',
+  },
+]
+
+const actions = computed(() =>
+  ALL_ACTIONS.filter((a) => appStore.hasPermission(a.permission)).slice(0, 4),
+)
+
+async function loadSummary() {
+  summaryLoading.value = true
+  try {
+    const res = await getTodaySummary()
+    summary.value = res.data || { order_count: 0, paid_cents: 0, pending_count: 0 }
+  } catch (e) {
+    // 概览失败只降级为「—」，不影响首页其余内容
+    summary.value = { order_count: 0, paid_cents: 0, pending_count: 0 }
+  } finally {
+    summaryLoading.value = false
+  }
+}
+
+async function loadRecent() {
+  recentLoading.value = true
+  try {
+    const { start, end } = dateRangeParam(1)
+    const res = await getBarberOrderList({ page: 1, page_size: 5, start, end })
+    recent.value = res.data?.list || []
+  } catch (e) {
+    recent.value = []
+  } finally {
+    recentLoading.value = false
+  }
+}
+
+function openMember(order) {
+  if (!order.member_id) return
+  router.push({ name: 'BarberMemberDetail', params: { id: order.member_id } })
+}
+
+function startOrder() {
+  router.push({ name: 'BarberMemberSearch', query: { redirect: 'checkout' } })
+}
 
 onMounted(() => {
   appStore.fetchSystemInfo()
+  loadSummary()
+  loadRecent()
 })
 </script>
 
 <style scoped>
 .home-page {
   min-height: 100%;
+  padding-bottom: calc(72px + env(safe-area-inset-bottom));
+  background: #f7f8fa;
 }
-.welcome {
+
+.hero {
+  padding: 20px 16px 16px;
+  background: linear-gradient(160deg, var(--van-primary-color, #1989fa) 0%, #3f9bff 100%);
+  color: #fff;
+}
+
+.hero-top {
   display: flex;
   align-items: center;
-  padding: 24px 16px;
-  background: #fff;
-  margin-bottom: 16px;
+  justify-content: space-between;
 }
-.avatar-fallback {
-  width: 60px;
-  height: 60px;
-  line-height: 60px;
-  border-radius: 50%;
-  background: #1989fa;
-  color: #fff;
-  font-size: 24px;
+
+.hero-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  /* 深色方形标志直接压在蓝色渐变上会糊成一团，给一层白底提对比 */
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.hello {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.store {
+  margin-top: 4px;
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.overview {
+  display: flex;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.metric {
+  flex: 1;
+  padding: 12px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.16);
   text-align: center;
 }
-.welcome-text {
-  margin-left: 16px;
+
+.metric-value {
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.2;
 }
-.name {
-  font-size: 18px;
-  font-weight: bold;
-}
-.desc {
-  color: #999;
-  font-size: 13px;
+
+.metric-label {
   margin-top: 4px;
+  font-size: 11px;
+  opacity: 0.9;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  padding: 14px 16px 4px;
+}
+
+.grid-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 64px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: #fff;
+  text-align: left;
+}
+
+.grid-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+
+.grid-label {
+  font-size: 15px;
+  font-weight: 500;
+  color: #323233;
+}
+
+.recent {
+  padding: 12px 16px 0;
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 4px 2px 10px;
+}
+
+.section-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #323233;
+}
+
+.section-more {
+  font-size: 12px;
+  color: #969799;
+}
+
+.state {
+  padding: 28px 0;
+  border-radius: 14px;
+  background: #fff;
+  color: #969799;
+  font-size: 13px;
+  text-align: center;
+}
+
+.state-btn {
+  display: block;
+  margin: 12px auto 0;
+}
+
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.card-title {
+  font-size: 15px;
+  font-weight: 500;
+  color: #323233;
+}
+
+.card-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #969799;
+}
+
+.card-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.card-amount {
+  font-size: 15px;
+  font-weight: 600;
+  color: #323233;
 }
 </style>

@@ -40,6 +40,8 @@ export const getBarberPointsLedgerList = (params) => request.get('/points_ledger
 export const createBarberOrderAndPay = (data) => request.post('/orders/checkout', data)
 export const getBarberOrderList = (params) => request.get('/orders', { params })
 export const getBarberOrder = (id) => request.get(`/orders/${id}`)
+// 首页今日概览：单数 / 实收（分）/ 待支付单数，数据范围由后端按当前用户过滤
+export const getTodaySummary = () => request.get('/orders/today-summary')
 // 发型师候选（开单必选）：权限码 stylists:view
 export const getBarberStylistList = () => request.get('/stylists')
 

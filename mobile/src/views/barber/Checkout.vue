@@ -329,7 +329,13 @@ async function handleSubmit() {
       })),
     })
     showToast({ message: '结算成功', position: 'top' })
-    router.push({ name: 'BarberMemberDetail', params: { id: member.value.id } })
+    // 流程内结算页是 replace 进来的，这里再 replace 成客户详情：
+    // 历史上只剩「来源 tab + 客户详情」，返回即回到来源 tab（通常是首页）。
+    router.replace({
+      name: 'BarberMemberDetail',
+      params: { id: member.value.id },
+      query: route.query.from ? { from: route.query.from } : {},
+    })
     return res
   } finally {
     submitting.value = false

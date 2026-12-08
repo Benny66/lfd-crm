@@ -228,7 +228,8 @@ function goCheckout(memberId) {
     showToast('登记已完成，但未取到成员编号，请到成员列表查看')
     return
   }
-  router.push({ name: 'BarberCheckout', query: { member_id: id } })
+  // 登记完直接去结算：replace 掉登记页，结算结束返回不会再回到表单
+  router.replace({ name: 'BarberCheckout', query: { member_id: id, from: 'register' } })
 }
 </script>
 

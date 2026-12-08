@@ -57,10 +57,17 @@ const router = useRouter()
 // 首页的「储值充值 / 购买次卡 / 余额流水」必须先选客户：查档页带上 redirect 后，
 // 列表右侧按钮从「开单」换成对应动作，选中后按 account_id 跳过去。
 const REDIRECTS = {
+  checkout: { label: '开单', name: 'BarberCheckout' },
+  // 无开单权的角色（发型师）用「记一笔」进理发记录表单
+  haircut: { label: '记一笔', name: 'BarberHaircutCreate' },
   recharge: { label: '充值', name: 'BarberRecharge' },
   'buy-card': { label: '购卡', name: 'BarberBuyCard' },
   'balance-ledger': { label: '流水', name: 'BarberBalanceLedger' },
 }
+
+// 带 redirect 说明是「从开单/记一笔入口进来选客户」，属于一次性流程：
+// 后续跳转一律 replace，把选客户页从历史里替掉，流程结束返回即回来源 tab。
+const inFlow = computed(() => !!route.query.redirect)
 const redirect = computed(() => REDIRECTS[route.query.redirect] || null)
 const keyword = ref('')
 const list = ref([])
@@ -85,14 +92,21 @@ async function handleSearch() {
 }
 
 function goDetail(id) {
-  router.push({ name: 'BarberMemberDetail', params: { id } })
+  const target = {
+    name: 'BarberMemberDetail',
+    params: { id },
+    query: inFlow.value ? { from: route.query.redirect } : {},
+  }
+  if (inFlow.value) router.replace(target)
+  else router.push(target)
 }
 
 function goAction(m) {
   if (redirect.value) {
-    router.push({
+    // 流程内：替换掉本页，选中即进入动作页
+    router.replace({
       name: redirect.value.name,
-      query: { account_id: m.account_id, member_id: m.id },
+      query: { account_id: m.account_id, member_id: m.id, from: route.query.redirect },
     })
     return
   }
@@ -105,6 +119,8 @@ onMounted(handleSearch)
 <style scoped>
 .page {
   min-height: 100%;
+  /* 该页同时是 tab 根页，底部 fixed 导航需要占位 */
+  padding-bottom: calc(72px + env(safe-area-inset-bottom));
   background: #f7f8fa;
 }
 .loading {

@@ -156,6 +156,16 @@ func GetBarberOrderList(c *gin.Context) {
 	utils.SuccessPage(c, list, total, page, pageSize)
 }
 
+// GetBarberTodaySummary 今日概览（GET /orders/today-summary），供 H5 店员端首页使用。
+func GetBarberTodaySummary(c *gin.Context) {
+	summary, err := services.GetTodaySummary(middleware.GetDataScope(c))
+	if err != nil {
+		utils.Fail(c, 500, err.Error())
+		return
+	}
+	utils.Success(c, summary)
+}
+
 // parseOrderListFilter 解析订单列表/导出的筛选参数（列表与导出共用，保证两者口径一致）。
 func parseOrderListFilter(c *gin.Context) (services.OrderListFilter, error) {
 	memberID, _ := strconv.Atoi(c.Query("member_id"))

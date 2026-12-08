@@ -201,3 +201,18 @@ export function fmtTime(v) {
   const p = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
+
+// 订单区间的查询参数：后端 start/end 都按「该日 00:00」比较 paid_at，
+// 因此 end 必须传次日，否则当天 00:00 之后的单会被漏掉（PC 端历史筛选同理，勿跟随）。
+export function dateRangeParam(days) {
+  const fmt = (d) => {
+    const y = d.getFullYear()
+    const m = String(d.getMonth() + 1).padStart(2, '0')
+    const day = String(d.getDate()).padStart(2, '0')
+    return `${y}-${m}-${day}`
+  }
+  const now = new Date()
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1))
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+  return { start: fmt(start), end: fmt(end) }
+}

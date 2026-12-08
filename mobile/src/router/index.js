@@ -10,11 +10,13 @@ const routes = [
     path: '/',
     name: 'Home',
     component: () => import('@/views/Home.vue'),
+    meta: { tabRoot: true },
   },
   {
     path: '/mine',
     name: 'Mine',
     component: () => import('@/views/Mine.vue'),
+    meta: { tabRoot: true },
   },
   // ==================== 理发店店员端（openspec/changes/barber-core）====================
   {
@@ -26,6 +28,13 @@ const routes = [
     path: '/barber/members',
     name: 'BarberMemberSearch',
     component: () => import('@/views/barber/MemberSearch.vue'),
+    meta: { tabRoot: true },
+  },
+  {
+    path: '/barber/orders',
+    name: 'BarberOrders',
+    component: () => import('@/views/barber/Orders.vue'),
+    meta: { tabRoot: true },
   },
   {
     path: '/barber/members/:id',

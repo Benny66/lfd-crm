@@ -227,6 +227,8 @@ func SetupRouter(r *gin.Engine) {
 		orderGroup.GET("", middleware.PermissionRequired("orders:view"), middleware.DataScope("orders"), controllers.GetBarberOrderList)
 		// 导出走 export 权限码（不是 :view），二次验证在 controller 内完成。
 		orderGroup.GET("/export", middleware.PermissionRequired("orders:export"), middleware.DataScope("orders"), controllers.ExportBarberOrders)
+		// 首页今日概览：静态段必须注册在 /:id 之前，保证不被参数路由吞掉。
+		orderGroup.GET("/today-summary", middleware.PermissionRequired("orders:view"), middleware.DataScope("orders"), controllers.GetBarberTodaySummary)
 		orderGroup.GET("/:id", middleware.PermissionRequired("orders:view"), middleware.DataScope("orders"), controllers.GetBarberOrder)
 		orderGroup.POST("", middleware.PermissionRequired("orders:create"), controllers.CreateBarberOrder)
 		// 开单即结算的原子入口：支付校验失败时不产生订单。

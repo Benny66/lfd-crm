@@ -1361,6 +1361,55 @@ func GetOrderDetail(id uint) (*OrderDetail, error) {
 	return detail, nil
 }
 
+// TodaySummary 店员端首页的今日概览（openspec/changes/mobile-staff-workbench）。
+type TodaySummary struct {
+	OrderCount   int64 `json:"order_count"`
+	PaidCents    int64 `json:"paid_cents"`
+	PendingCount int64 `json:"pending_count"`
+}
+
+// GetTodaySummary 统计今日营业数据。
+//
+// 口径（与订单列表筛选保持同一字段，避免首页数字和列表对不上）：
+//   - 单数 / 实收：按 paid_at 落在服务端本地时区的今天，状态为已支付或部分退款
+//     （两者都是当天真实收过钱的单；已退金额在退款流水里体现，不在这里扣减）；
+//   - 待支付：按 created_at 落在今天且状态为待支付的单。
+//
+// scope 由路由上的 middleware.DataScope("orders") 解析后透传，Owner 列为
+// barber_orders.stylist_id，发型师只能统计自己经手的单。
+func GetTodaySummary(scope *models.DataScope) (TodaySummary, error) {
+	var summary TodaySummary
+
+	now := time.Now()
+	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	end := start.AddDate(0, 0, 1)
+
+	// 每次重新套一次数据范围：gorm 的链式条件会串，复用同一个 *gorm.DB 会把上一段
+	// 的 WHERE 带进下一段统计。
+	var paidRow struct {
+		Count int64
+		Total int64
+	}
+	if err := ApplyDataScope(database.DB.Model(&models.BarberOrder{}), scope, ScopeColumns{Owner: "stylist_id"}).
+		Where("barber_orders.paid_at >= ? AND barber_orders.paid_at < ?", start, end).
+		Where("barber_orders.status IN ?", []int{models.OrderStatusPaid, models.OrderStatusPartialRefund}).
+		Select("COUNT(*) AS count, COALESCE(SUM(paid_cents), 0) AS total").
+		Scan(&paidRow).Error; err != nil {
+		return summary, err
+	}
+	summary.OrderCount = paidRow.Count
+	summary.PaidCents = paidRow.Total
+
+	if err := ApplyDataScope(database.DB.Model(&models.BarberOrder{}), scope, ScopeColumns{Owner: "stylist_id"}).
+		Where("barber_orders.created_at >= ? AND barber_orders.created_at < ?", start, end).
+		Where("barber_orders.status = ?", models.OrderStatusPending).
+		Count(&summary.PendingCount).Error; err != nil {
+		return summary, err
+	}
+
+	return summary, nil
+}
+
 // ==================== 内部工具 ====================
 
 func minInt64(a, b int64) int64 {

@@ -198,7 +198,13 @@ function goHaircut() {
 }
 
 function goCheckout() {
-  router.push({ name: 'BarberCheckout', query: { member_id: member.value.id } })
+  // from 存在 = 处于一次性开单流程：用 replace 让结算页不占历史，返回直接落到来源 tab。
+  const target = {
+    name: 'BarberCheckout',
+    query: { member_id: member.value.id, from: route.query.from },
+  }
+  if (route.query.from) router.replace(target)
+  else router.push(target)
 }
 
 onMounted(fetchDetail)

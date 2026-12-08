@@ -19,12 +19,12 @@
 
     <el-card shadow="never">
       <div class="toolbar">
-        <el-button v-if="appStore.hasPermission('cards:create')" type="primary" @click="openCreate">
+        <el-button v-if="appStore.hasPermission('cards:create')" type="primary" data-tour="card-create" @click="openCreate">
           购买次卡
         </el-button>
       </div>
 
-      <el-table :data="list" v-loading="loading" border stripe>
+      <el-table :data="list" v-loading="loading" border stripe data-tour="card-table">
         <el-table-column prop="card_no" label="次卡号" min-width="160" />
         <el-table-column prop="account_id" label="账户ID" width="80" />
         <el-table-column prop="item_name" label="绑定项目" min-width="140" />

@@ -1,6 +1,6 @@
 <template>
   <div>
-    <el-card class="search-card" shadow="never">
+    <el-card class="search-card" shadow="never" data-tour="order-filter">
       <el-form inline>
         <el-form-item label="手机号后四位">
           <el-input v-model="query.phone_last_four" maxlength="4" clearable style="width: 120px" @keyup.enter="handleSearch" />
@@ -52,7 +52,7 @@
         <el-form-item>
           <el-button type="primary" @click="handleSearch">查询</el-button>
           <el-button @click="handleReset">重置</el-button>
-          <el-button v-if="appStore.hasPermission('orders:export')" @click="handleExport">导出</el-button>
+          <el-button v-if="appStore.hasPermission('orders:export')" data-tour="order-export" @click="handleExport">导出</el-button>
         </el-form-item>
       </el-form>
     </el-card>
@@ -84,7 +84,7 @@
         <el-table-column prop="paid_at" label="支付时间" width="170" :formatter="(r) => fmtTime(r.paid_at)" />
         <el-table-column label="操作" width="170" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openDetail(row.id)">详情</el-button>
+            <el-button link type="primary" data-tour="order-actions" @click="openDetail(row.id)">详情</el-button>
             <el-button link type="primary" @click="router.push({ name: 'BarberConsume', query: { order_id: row.id } })">编辑消费</el-button>
           </template>
         </el-table-column>

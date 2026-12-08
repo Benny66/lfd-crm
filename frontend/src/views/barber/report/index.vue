@@ -3,7 +3,7 @@
     <!-- 统一筛选条：五张表共用区间口径，避免各页各算一套 -->
     <el-card shadow="never" class="filter-card">
       <div class="filter-bar">
-        <el-radio-group v-model="range" size="small" @change="onRangeChange">
+        <el-radio-group v-model="range" size="small" data-tour="report-range" @change="onRangeChange">
           <el-radio-button value="today">今日</el-radio-button>
           <el-radio-button value="week">本周</el-radio-button>
           <el-radio-button value="month">本月</el-radio-button>
@@ -23,7 +23,7 @@
           @change="load()"
         />
 
-        <el-checkbox v-model="compare" size="small" @change="load()">对比上期</el-checkbox>
+        <el-checkbox v-model="compare" size="small" data-tour="report-compare" @change="load()">对比上期</el-checkbox>
 
         <span class="range-hint">
           {{ meta.from }} ~ {{ meta.to }}
@@ -34,11 +34,11 @@
       </div>
     </el-card>
 
-    <el-tabs v-model="activeTab" class="report-tabs" @tab-change="onTabChange">
+    <el-tabs v-model="activeTab" class="report-tabs" data-tour="report-tabs" @tab-change="onTabChange">
       <el-tab-pane v-for="tab in TABS" :key="tab.key" :label="tab.label" :name="tab.key">
         <div v-loading="loading">
           <!-- 卡片指标：value 为 null 表示「数据源未上线/未实现」 -->
-          <div class="card-grid">
+          <div class="card-grid" :data-tour="tab.key === activeTab ? 'report-kpi' : null">
             <div v-for="c in current.summary" :key="c.key" class="metric-card">
               <el-tooltip :content="c.definition" placement="top" :show-after="200">
                 <div class="metric-label">

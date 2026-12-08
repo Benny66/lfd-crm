@@ -2,7 +2,7 @@
   <div class="consume-page">
     <el-card shadow="never">
       <template #header>
-        <div class="card-header">
+        <div class="card-header" data-tour="consume-header">
           <span>{{ isEdit ? '编辑消费' : '一次消费' }}</span>
           <el-button @click="router.back()">返回</el-button>
         </div>
@@ -65,7 +65,7 @@
         </el-row>
 
         <el-divider content-position="left">服务项目</el-divider>
-        <el-table :data="serviceRows" border size="small">
+        <el-table :data="serviceRows" border size="small" data-tour="consume-services">
           <el-table-column label="选择" width="60">
             <template #default="{ row }">
               <el-checkbox v-model="row.checked" :disabled="isEdit" />
@@ -100,7 +100,7 @@
         </el-table>
 
         <el-divider content-position="left">支付方式拆分</el-divider>
-        <div class="pay-toolbar">
+        <div class="pay-toolbar" data-tour="consume-payments">
           <el-button
             v-for="m in PAY_METHODS"
             :key="m"
@@ -235,7 +235,7 @@
         </el-row>
       </el-form>
 
-      <div class="submit-bar">
+      <div class="submit-bar" data-tour="consume-submit">
         <el-button type="primary" :loading="submitting" :disabled="!canSubmit" @click="handleSubmit">
           {{ isEdit ? '保存修改' : '确认消费' }}
         </el-button>

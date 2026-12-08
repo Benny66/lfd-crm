@@ -23,16 +23,16 @@
     </el-card>
 
     <el-card shadow="never">
-      <el-tabs v-model="activeTab" @tab-change="handleTabChange">
+      <el-tabs v-model="activeTab" data-tour="recharge-table" @tab-change="handleTabChange">
         <el-tab-pane label="充值记录" name="recharge" />
         <el-tab-pane label="余额流水" name="ledger" />
       </el-tabs>
 
       <div class="toolbar">
-        <el-button v-if="appStore.hasPermission('recharges:create')" type="primary" @click="openRecharge">
+        <el-button v-if="appStore.hasPermission('recharges:create')" type="primary" data-tour="recharge-create" @click="openRecharge">
           充值录入
         </el-button>
-        <el-button v-if="appStore.hasPermission('recharges:adjust')" type="warning" @click="openAdjust">
+        <el-button v-if="appStore.hasPermission('recharges:adjust')" type="warning" data-tour="recharge-adjust" @click="openAdjust">
           手工调整余额
         </el-button>
         <el-button v-if="appStore.hasPermission('balance_ledgers:export')" @click="handleExport">

@@ -94,6 +94,7 @@
       <!-- 内容区 -->
       <el-main class="main">
         <router-view />
+        <PageGuideButton />
         <AppFooter />
       </el-main>
     </el-container>
@@ -126,6 +127,7 @@ import { ElMessage } from 'element-plus'
 import { useAppStore } from '@/stores/app'
 import { changePassword } from '@/api'
 import AppFooter from '@/components/AppFooter.vue'
+import PageGuideButton from '@/components/PageGuideButton.vue'
 
 const router = useRouter()
 const appStore = useAppStore()

@@ -1,6 +1,6 @@
 <template>
   <div>
-    <el-card class="search-card" shadow="never">
+    <el-card class="search-card" shadow="never" data-tour="member-search">
       <el-form inline>
         <el-form-item label="姓名">
           <el-input v-model="query.keyword" placeholder="姓名模糊检索" clearable style="width: 180px" @keyup.enter="handleSearch" />
@@ -27,11 +27,11 @@
 
     <el-card shadow="never">
       <div class="toolbar">
-        <el-button v-if="appStore.hasPermission('accounts:create')" type="primary" @click="openCreateAccount">
+        <el-button v-if="appStore.hasPermission('accounts:create')" type="primary" data-tour="member-create" @click="openCreateAccount">
           新客登记
         </el-button>
         <!-- 模板与导出依赖 members:view；导入与批量编辑依赖 members:edit（不新增权限码） -->
-        <el-button v-if="appStore.hasPermission('members:view')" @click="handleDownloadTemplate">
+        <el-button v-if="appStore.hasPermission('members:view')" data-tour="member-io" @click="handleDownloadTemplate">
           下载模板
         </el-button>
         <el-button v-if="appStore.hasPermission('members:edit')" @click="openImport">导入</el-button>
@@ -48,7 +48,7 @@
         <span v-if="selectedRows.length" class="selected-tip">已选 {{ selectedRows.length }} 位成员</span>
       </div>
 
-      <el-table ref="tableRef" :data="list" v-loading="loading" border stripe @selection-change="handleSelectionChange">
+      <el-table ref="tableRef" :data="list" v-loading="loading" border stripe data-tour="member-table" @selection-change="handleSelectionChange">
         <el-table-column type="selection" width="45" />
         <el-table-column prop="id" label="ID" width="60" />
         <el-table-column label="头像" width="70">

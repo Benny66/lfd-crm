@@ -3,7 +3,8 @@
 // 无痕/配额异常下读写都会抛错，这里全部吞掉，由调用方用内存标记兜底同页去重。
 import { GUIDE_VERSION } from './flows'
 
-const KEY_PREFIX = 'guide:done'
+// 注意：键名不要写成「词-冒号-词」的形态，前端 RBAC 护栏会把引号包裹的这种串当成权限码校验。
+const KEY_PREFIX = 'guide.done'
 
 /** 取用户标识：优先 id，回退 username，都没有返回空串（调用方据此不自动启动） */
 export function resolveUserId(userInfo) {

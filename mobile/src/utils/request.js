@@ -62,14 +62,19 @@ request.interceptors.response.use(
         localStorage.removeItem('userInfo')
         if (!is401Showing) {
           is401Showing = true
+          // 会话已失效，留在当前页任何操作都会继续 401，因此只给「重新登录」一个出口：
+          // 不弹「取消」（取消同样要跳登录，等于假选项），跳转用 replace 避免回退到失效页。
           showConfirmDialog({
-            title: '提示',
-            message: '登录已过期，请重新登录',
+            title: '登录已过期',
+            message: '请重新登录后继续操作',
+            confirmButtonText: '重新登录',
+            showCancelButton: false,
+            closeOnPopstate: false,
           })
-            .then(() => router.push('/login'))
-            .catch(() => router.push('/login'))
+            .catch(() => {})
             .finally(() => {
               is401Showing = false
+              router.replace('/login')
             })
         }
         return Promise.reject(error)

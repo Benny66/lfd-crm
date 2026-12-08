@@ -74,6 +74,8 @@ export const clearOperationLog = () => request.delete('/logs/operation')
 export const getSystemInfo = () => request.get('/system/info')
 
 // ==================== 理发店：账户与成员 ====================
+// 账户检索：按账户称呼 / 手机号 / 成员姓名模糊搜索，供关联选择器使用（只读）。
+export const getBarberAccountList = (params) => request.get('/accounts', { params })
 export const checkBarberPhone = (phone) => request.get('/accounts/check-phone', { params: { phone } })
 export const createBarberAccount = (data) => request.post('/accounts', data)
 export const getBarberAccount = (id) => request.get(`/accounts/${id}`)

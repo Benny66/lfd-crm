@@ -2,8 +2,10 @@
   <div>
     <el-card class="search-card" shadow="never">
       <el-form inline>
-        <el-form-item label="账户ID">
-          <el-input-number v-model="query.account_id" :min="1" controls-position="right" placeholder="全部" style="width: 130px" />
+        <el-form-item label="账户">
+          <div style="width: 260px">
+            <AccountSelect v-model="query.account_id" placeholder="全部账户" />
+          </div>
         </el-form-item>
         <el-form-item label="变动类型">
           <el-select v-model="query.change_type" clearable placeholder="全部" style="width: 130px">
@@ -86,8 +88,8 @@
 
     <el-dialog v-model="adjustVisible" title="手工调整积分" width="460px">
       <el-form :model="adjustForm" label-width="110px">
-        <el-form-item label="账户ID" required>
-          <el-input-number v-model="adjustForm.account_id" :min="1" />
+        <el-form-item label="账户" required>
+          <AccountSelect v-model="adjustForm.account_id" />
         </el-form-item>
         <el-form-item label="变动积分" required>
           <el-input-number v-model="adjustForm.amount" />
@@ -111,6 +113,7 @@ import { ElMessage } from 'element-plus'
 import { useAppStore } from '@/stores/app'
 import { adjustBarberPoints, getBarberPointsLedgerList, verifyBarberPoints } from '@/api'
 import { fmtTime, POINTS_CHANGE_OPTIONS, POINTS_SOURCE_OPTIONS, pointsChangeLabel, pointsSourceLabel } from '@/utils/barber'
+import AccountSelect from '@/components/AccountSelect.vue'
 
 const appStore = useAppStore()
 
@@ -131,7 +134,7 @@ const query = reactive({
 })
 
 const adjustVisible = ref(false)
-const adjustForm = reactive({ account_id: 1, amount: 0, reason: '' })
+const adjustForm = reactive({ account_id: 0, amount: 0, reason: '' })
 
 async function fetchList() {
   loading.value = true
@@ -167,7 +170,7 @@ function handlePageChange(page) {
 }
 
 function openAdjust() {
-  Object.assign(adjustForm, { account_id: 1, amount: 0, reason: '' })
+  Object.assign(adjustForm, { account_id: 0, amount: 0, reason: '' })
   adjustVisible.value = true
 }
 

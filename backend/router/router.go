@@ -122,6 +122,8 @@ func SetupRouter(r *gin.Engine) {
 	// 行级数据范围。理由见 design 第四节。
 	accountGroup := protected.Group("/accounts")
 	{
+		// 列表检索（关联选择器用）：按称呼 / 手机号 / 成员姓名搜索，只读
+		accountGroup.GET("", middleware.PermissionRequired("accounts:view"), controllers.GetBarberAccountList)
 		// 静态段 /check-phone 必须先于 /:id 注册，否则会被参数路由吃掉
 		accountGroup.GET("/check-phone", middleware.PermissionRequired("accounts:view"), controllers.CheckBarberPhone)
 		accountGroup.GET("/:id", middleware.PermissionRequired("accounts:view"), controllers.GetBarberAccount)

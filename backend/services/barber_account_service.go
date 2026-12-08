@@ -282,6 +282,116 @@ func CreateMember(in CreateMemberInput) (*models.BarberMember, bool, error) {
 	return &member, duplicateWarning, nil
 }
 
+// AccountListFilter 账户检索条件（供关联选择器使用）。
+type AccountListFilter struct {
+	Keyword  string // 同时模糊匹配账户称呼、账户手机号、成员姓名
+	Page     int
+	PageSize int
+}
+
+// AccountOption 账户选择器选项：账户摘要 + 成员概况。
+//
+// 与 AccountBrief 分开定义：列表要给选择器足够的辨识信息（几个成员、余额多少），
+// 而查重接口只需要账户本身。
+type AccountOption struct {
+	AccountBrief
+	MemberCount int      `json:"member_count"`
+	MemberNames []string `json:"member_names"` // 最多 3 个，按成员 id 升序
+}
+
+// accountOptionNameLimit 选择器里展示的成员姓名上限。
+const accountOptionNameLimit = 3
+
+// ListAccounts 账户列表检索（GET /accounts）。
+//
+// 搜索口径同时覆盖三种「店员记得住」的线索：账户称呼、账户手机号、该账户下成员姓名。
+// 成员姓名用 EXISTS 子查询而不是 JOIN，避免一个账户有多个成员时在分页里重复出现。
+func ListAccounts(filter AccountListFilter) ([]AccountOption, int64, error) {
+	query := database.DB.Model(&models.BarberAccount{})
+
+	if kw := strings.TrimSpace(filter.Keyword); kw != "" {
+		like := "%" + kw + "%"
+		query = query.Where(
+			"barber_accounts.phone LIKE ? OR barber_accounts.title LIKE ? OR EXISTS ("+
+				"SELECT 1 FROM barber_members m WHERE m.account_id = barber_accounts.id AND m.name LIKE ?)",
+			like, like, like,
+		)
+	}
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	var accounts []models.BarberAccount
+	if err := query.
+		Order("barber_accounts.id DESC").
+		Offset((filter.Page - 1) * filter.PageSize).
+		Limit(filter.PageSize).
+		Find(&accounts).Error; err != nil {
+		return nil, 0, err
+	}
+	if len(accounts) == 0 {
+		return []AccountOption{}, total, nil
+	}
+
+	// 一次取回本页账户的成员，避免逐账户查询的 N+1。
+	ids := make([]uint, 0, len(accounts))
+	for _, a := range accounts {
+		ids = append(ids, a.ID)
+	}
+	var members []models.BarberMember
+	if err := database.DB.
+		Where("account_id IN ?", ids).
+		Order("id ASC").
+		Find(&members).Error; err != nil {
+		return nil, 0, err
+	}
+	namesByAccount := make(map[uint][]string, len(accounts))
+	countByAccount := make(map[uint]int, len(accounts))
+	for _, m := range members {
+		countByAccount[m.AccountID]++
+		if len(namesByAccount[m.AccountID]) < accountOptionNameLimit {
+			namesByAccount[m.AccountID] = append(namesByAccount[m.AccountID], m.Name)
+		}
+	}
+
+	list := make([]AccountOption, 0, len(accounts))
+	for _, a := range accounts {
+		names := namesByAccount[a.ID]
+		if names == nil {
+			names = []string{}
+		}
+		list = append(list, AccountOption{
+			AccountBrief: AccountBrief{
+				ID:                    a.ID,
+				PhoneMasked:           utils.MaskPhone(a.Phone),
+				Title:                 accountDisplayTitle(a, names),
+				IsMember:              a.IsMember,
+				Level:                 a.Level,
+				PrincipalBalanceCents: a.PrincipalBalanceCents,
+				GiftBalanceCents:      a.GiftBalanceCents,
+				PointsBalance:         a.PointsBalance,
+			},
+			MemberCount: countByAccount[a.ID],
+			MemberNames: names,
+		})
+	}
+	return list, total, nil
+}
+
+// accountDisplayTitle 账户称呼兜底：未填称呼时取首位成员姓名，
+// 与「账户称呼为空默认取首位成员姓名」的既有约定一致。
+func accountDisplayTitle(a models.BarberAccount, names []string) string {
+	if t := strings.TrimSpace(a.Title); t != "" {
+		return t
+	}
+	if len(names) > 0 {
+		return names[0]
+	}
+	return utils.MaskPhone(a.Phone)
+}
+
 // GetMemberList 成员列表检索与筛选（分页）。
 //
 // 手机号一律脱敏返回；按手机号后四位检索时在 SQL 侧用 LIKE 匹配后四位。

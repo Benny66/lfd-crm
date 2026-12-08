@@ -2,8 +2,10 @@
   <div>
     <el-card class="search-card" shadow="never">
       <el-form inline>
-        <el-form-item label="账户ID">
-          <el-input-number v-model="query.account_id" :min="1" controls-position="right" placeholder="全部" style="width: 130px" />
+        <el-form-item label="账户">
+          <div style="width: 260px">
+            <AccountSelect v-model="query.account_id" placeholder="全部账户" />
+          </div>
         </el-form-item>
         <el-form-item label="状态">
           <el-select v-model="query.status" clearable placeholder="全部" style="width: 120px">
@@ -53,11 +55,11 @@
 
     <el-dialog v-model="dialogVisible" title="购买次卡" width="460px">
       <el-form :model="form" label-width="110px">
-        <el-form-item label="账户ID" required>
-          <el-input-number v-model="form.account_id" :min="1" />
+        <el-form-item label="账户" required>
+          <AccountSelect v-model="form.account_id" @change="onAccountChange" />
         </el-form-item>
-        <el-form-item label="经办成员ID">
-          <el-input-number v-model="form.member_id" :min="0" />
+        <el-form-item label="经办成员">
+          <MemberSelect v-model="form.member_id" :account-id="form.account_id" />
         </el-form-item>
         <el-form-item label="绑定项目" required>
           <el-select v-model="form.item_id" placeholder="仅上架项目可选" style="width: 100%">
@@ -85,6 +87,8 @@ import { ElMessage } from 'element-plus'
 import { useAppStore } from '@/stores/app'
 import { createBarberCard, getBarberCardList, getBarberServiceItemList } from '@/api'
 import { fmtTime, CARD_STATUS_OPTIONS, cardStatusLabel, toCents, yuan } from '@/utils/barber'
+import AccountSelect from '@/components/AccountSelect.vue'
+import MemberSelect from '@/components/MemberSelect.vue'
 
 const appStore = useAppStore()
 
@@ -96,7 +100,7 @@ const items = ref([])
 const query = reactive({ page: 1, page_size: 10, account_id: null, status: null })
 
 const dialogVisible = ref(false)
-const form = reactive({ account_id: 1, member_id: 0, item_id: null, total_times: 10, price_yuan: 0 })
+const form = reactive({ account_id: 0, member_id: 0, item_id: null, total_times: 10, price_yuan: 0 })
 
 async function fetchList() {
   loading.value = true
@@ -129,11 +133,20 @@ async function openCreate() {
   // 只列上架项目：下架项目不可用于开次卡。
   const res = await getBarberServiceItemList({ page: 1, page_size: 200, status: 1 })
   items.value = res.data.list || []
-  Object.assign(form, { account_id: 1, member_id: 0, item_id: null, total_times: 10, price_yuan: 0 })
+  Object.assign(form, { account_id: 0, member_id: 0, item_id: null, total_times: 10, price_yuan: 0 })
   dialogVisible.value = true
 }
 
+// 换账户即清空成员：成员是按账户带出的，留着上一个人的 id 会开到别人账上
+function onAccountChange() {
+  form.member_id = 0
+}
+
 async function submit() {
+  if (!form.account_id) {
+    ElMessage.warning('请选择账户')
+    return
+  }
   if (!form.item_id) {
     ElMessage.warning('请选择绑定项目')
     return

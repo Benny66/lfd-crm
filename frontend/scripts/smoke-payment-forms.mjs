@@ -28,14 +28,19 @@ check('consume 次卡金额未进入 allocated', !consume.includes('p.method ===
 check('consume 未在项目数量变化时重算次卡行', consume.includes('watch(\n  selectedServices'))
 
 // 2. 储值充值：经办成员必须是账户成员下拉，且失败必须可见
+// 成员加载、默认本人、竞态保护已收敛到 components/MemberSelect.vue（见 smoke:select），
+// 这里只保留本页应负责的部分：用组件而不是手填 ID、必填校验。
 const stored = read('src/views/barber/stored-value/index.vue')
-check('stored-value 未引入成员列表接口', stored.includes('getBarberMemberList'))
-check('stored-value 未按账户加载成员', stored.includes('account_id: accountId'))
-check('stored-value 缺少成员默认选中逻辑', stored.includes('m.relation === 1'))
-check('stored-value 未做账户 ID 防抖', stored.includes('setTimeout(') && stored.includes('400'))
+const memberSelect = read('src/components/MemberSelect.vue')
+check('stored-value 未使用 MemberSelect', stored.includes('MemberSelect'))
+check('stored-value 未传账户给成员选择器', stored.includes(':account-id="rechargeForm.account_id"'))
+check('MemberSelect 未按账户加载成员', memberSelect.includes('account_id: accountId'))
+check('MemberSelect 缺少「默认本人」规则', memberSelect.includes('m.relation === props.preferRelation'))
+check('MemberSelect 未做搜索竞态保护', memberSelect.includes('current !== seq'))
 check('stored-value 未校验经办成员', stored.includes('请选择经办成员'))
 check('stored-value 充值失败未提示', /catch \(e\)[\s\S]{0,200}ElMessage\.error/.test(stored))
 check('stored-value 仍保留手填成员 ID 的输入框', !stored.includes('经办成员ID'))
+check('stored-value 仍保留手填账户 ID 的输入框', !stored.includes('v-model="rechargeForm.account_id" :min="1"'))
 
 if (failures.length) {
   console.error('smoke:forms 失败：')

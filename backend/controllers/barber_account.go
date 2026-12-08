@@ -110,6 +110,28 @@ func CreateBarberAccount(c *gin.Context) {
 	})
 }
 
+// GetBarberAccountList 账户列表检索（GET /accounts），供关联选择器使用。
+//
+// keyword 同时匹配账户称呼、手机号与成员姓名；page_size 上限 50，
+// 防止选择器一次拉穿整张表。
+func GetBarberAccountList(c *gin.Context) {
+	page, pageSize := utils.GetPageParams(c.Query("page"), c.Query("page_size"))
+	if pageSize > 50 {
+		pageSize = 50
+	}
+
+	list, total, err := services.ListAccounts(services.AccountListFilter{
+		Keyword:  c.Query("keyword"),
+		Page:     page,
+		PageSize: pageSize,
+	})
+	if err != nil {
+		utils.Fail(c, 500, err.Error())
+		return
+	}
+	utils.SuccessPage(c, list, total, page, pageSize)
+}
+
 // GetBarberAccount 账户详情（GET /accounts/:id），手机号脱敏。
 func GetBarberAccount(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))

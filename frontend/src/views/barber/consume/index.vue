@@ -13,16 +13,14 @@
         <el-row :gutter="16">
           <el-col :span="12">
             <el-form-item label="成员" required>
-              <el-select
+              <MemberSelect
                 v-model="form.member_id"
-                filterable
-                placeholder="请选择成员"
+                free-search
+                :auto-select-sole="false"
+                placeholder="输入姓名搜索成员"
                 :disabled="isEdit"
-                style="width: 100%"
                 @change="onMemberChange"
-              >
-                <el-option v-for="m in members" :key="m.id" :label="m.name" :value="m.id" />
-              </el-select>
+              />
             </el-form-item>
           </el-col>
           <el-col :span="12">
@@ -253,13 +251,12 @@ import {
   createConsume,
   getBarberCardList,
   getBarberHaircutList,
-  getBarberMember,
-  getBarberMemberList,
   getBarberOrder,
   getBarberServiceItemList,
   getBarberStylistList,
   updateConsume,
 } from '@/api'
+import MemberSelect from '@/components/MemberSelect.vue'
 import {
   ORDER_SOURCE_OPTIONS,
   SATISFACTION_OPTIONS,
@@ -278,7 +275,6 @@ const pageLoading = ref(false)
 const submitting = ref(false)
 const isEdit = ref(false)
 const editOrderId = ref(0)
-const members = ref([])
 const stylists = ref([])
 const serviceItems = ref([])
 const serviceRows = ref([])
@@ -393,15 +389,9 @@ function makeServiceRow(it, original) {
   }
 }
 
-async function onMemberChange(id) {
-  memberAccountId.value = 0
-  if (!id) return
-  try {
-    const res = await getBarberMember(id)
-    memberAccountId.value = res.data?.account?.id || 0
-  } catch {
-    memberAccountId.value = 0
-  }
+// MemberSelect 的 change 直接回传成员对象（含 account_id），省掉按 id 回查详情的一次请求
+function onMemberChange(member) {
+  memberAccountId.value = member?.account_id || 0
 }
 
 function addPayment(method) {
@@ -516,13 +506,11 @@ async function handleSubmit() {
 onMounted(async () => {
   pageLoading.value = true
   try {
-    const [memberRes, stylistRes, itemRes, cardRes] = await Promise.all([
-      getBarberMemberList({ page: 1, page_size: 200 }),
+    const [stylistRes, itemRes, cardRes] = await Promise.all([
       getBarberStylistList(),
       getBarberServiceItemList({ page: 1, page_size: 100, status: 1 }),
       getBarberCardList({ page: 1, page_size: 100, status: 1 }),
     ])
-    members.value = memberRes.data?.list || []
     stylists.value = stylistRes.data?.list || []
     serviceItems.value = itemRes.data?.list || []
     serviceRows.value = serviceItems.value.map((it) => makeServiceRow(it, []))

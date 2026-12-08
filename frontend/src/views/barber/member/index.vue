@@ -136,8 +136,8 @@
     <!-- 在已有账户下新增家庭成员 -->
     <el-dialog v-model="memberVisible" title="新增家庭成员" width="480px">
       <el-form :model="memberForm" label-width="100px">
-        <el-form-item label="账户ID" required>
-          <el-input-number v-model="memberForm.account_id" :min="1" />
+        <el-form-item label="账户" required>
+          <AccountSelect v-model="memberForm.account_id" />
         </el-form-item>
         <el-form-item label="成员姓名" required>
           <el-input v-model="memberForm.name" />
@@ -290,6 +290,7 @@ import {
   SOURCE_CHANNEL_OPTIONS,
   relationLabel,
 } from '@/utils/barber'
+import AccountSelect from '@/components/AccountSelect.vue'
 
 const appStore = useAppStore()
 const router = useRouter()
@@ -320,7 +321,7 @@ const createForm = reactive({
 })
 
 const memberVisible = ref(false)
-const memberForm = reactive({ account_id: 1, name: '', relation: 1, remark: '' })
+const memberForm = reactive({ account_id: 0, name: '', relation: 1, remark: '' })
 
 // 多选与批量编辑
 const tableRef = ref(null)

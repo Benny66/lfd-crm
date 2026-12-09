@@ -23,6 +23,8 @@ func parseReportFilter(c *gin.Context) services.ReportFilter {
 		Refresh:  refresh,
 		Page:     page,
 		PageSize: pageSize,
+		// only_unfollowed=1 只留从未主动联系过的行（名单当待办用）
+		OnlyUnfollowed: c.Query("only_unfollowed") == "1" || c.Query("only_unfollowed") == "true",
 	}
 }
 

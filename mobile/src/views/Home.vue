@@ -169,9 +169,9 @@ const ALL_ACTIONS = [
   },
 ]
 
-const actions = computed(() =>
-  ALL_ACTIONS.filter((a) => appStore.hasPermission(a.permission)).slice(0, 4),
-)
+// 宫格渲染用户真正有权进入的全部入口：此前 slice(0,4) 会把「记一笔」「全部订单」
+// 静默截掉，超管也看不到自己有的功能。宫格是 2 列网格，6 项自然排成 3 行。
+const actions = computed(() => ALL_ACTIONS.filter((a) => appStore.hasPermission(a.permission)))
 
 async function loadSummary() {
   summaryLoading.value = true

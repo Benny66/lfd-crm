@@ -67,6 +67,9 @@ type ReportFilter struct {
 	Refresh  bool
 	Page     int
 	PageSize int
+	// OnlyUnfollowed 仅看未联系：名单类报表的用途是「今天该打给谁」，
+	// 已联系过的行不该继续占位置。
+	OnlyUnfollowed bool
 }
 
 func floatPtr(v float64) *float64 { return &v }
@@ -151,7 +154,11 @@ const reportCacheTTL = 60 * time.Second
 
 // cacheKey 生成缓存键。
 func cacheKey(report string, f ReportFilter, start, end time.Time) string {
-	return report + "|" + f.Range + "|" + start.Format("2006-01-02") + "|" + end.Format("2006-01-02") + "|" + f.Compare
+	key := report + "|" + f.Range + "|" + start.Format("2006-01-02") + "|" + end.Format("2006-01-02") + "|" + f.Compare
+	if f.OnlyUnfollowed {
+		key += "|unfollowed"
+	}
+	return key
 }
 
 func cacheGet(key string) (interface{}, bool) {
@@ -1162,13 +1169,24 @@ func NewCustomerReport(f ReportFilter) (*ReportEnvelope, error) {
 			first = visits[0].Format("2006-01-02")
 		}
 		list = append(list, map[string]interface{}{
-			"member_id":      nc.member.ID,
-			"name":           nc.member.Name,
-			"source_channel": nc.member.SourceChannel,
-			"first_visit":    first,
-			"family_new":     nc.familyNew,
-			"risk_flag":      flag,
+			"member_id":         nc.member.ID,
+			"account_id":        nc.member.AccountID,
+			"name":              nc.member.Name,
+			"source_channel":    nc.member.SourceChannel,
+			"first_visit":       first,
+			"family_new":        nc.familyNew,
+			"risk_flag":         flag,
+			"last_follow_up_at": fmtTimeOrEmpty(nc.member.LastFollowUpAt),
 		})
+	}
+	if f.OnlyUnfollowed {
+		picked := make([]interface{}, 0, len(list))
+		for _, it := range list {
+			if m, ok := it.(map[string]interface{}); ok && m["last_follow_up_at"] == "" {
+				picked = append(picked, it)
+			}
+		}
+		list = picked
 	}
 	page, pageSize, from, to := listPage(len(list), f)
 
@@ -1317,8 +1335,11 @@ func ChurnReport(f ReportFilter) (*ReportEnvelope, error) {
 		AccountID     uint     `json:"account_id"`
 		AccountTitle  string   `json:"account_title"`
 		Members       []string `json:"members"`
+		MemberIDs     []uint   `json:"member_ids"`
 		Level         string   `json:"level"`
 		DaysSinceLast float64  `json:"days_since_last"`
+		// LastFollowUpAt 该账户下这些流失成员里最近一次主动联系时间（空表示都没联系过）
+		LastFollowUpAt string `json:"last_follow_up_at"`
 	}
 	rowsByAccount := map[uint]*riskRow{}
 	for _, m := range s.members {
@@ -1344,6 +1365,10 @@ func ChurnReport(f ReportFilter) (*ReportEnvelope, error) {
 			rowsByAccount[m.AccountID] = row
 		}
 		row.Members = append(row.Members, m.Name)
+		row.MemberIDs = append(row.MemberIDs, m.ID)
+		if at := fmtTimeOrEmpty(m.LastFollowUpAt); at > row.LastFollowUpAt {
+			row.LastFollowUpAt = at
+		}
 		row.Level = life
 		if days > row.DaysSinceLast {
 			row.DaysSinceLast = days
@@ -1359,6 +1384,15 @@ func ChurnReport(f ReportFilter) (*ReportEnvelope, error) {
 		}
 		return riskList[i].DaysSinceLast > riskList[j].DaysSinceLast
 	})
+	if f.OnlyUnfollowed {
+		picked := make([]riskRow, 0, len(riskList))
+		for _, r := range riskList {
+			if r.LastFollowUpAt == "" {
+				picked = append(picked, r)
+			}
+		}
+		riskList = picked
+	}
 	list := make([]interface{}, 0, len(riskList))
 	for _, r := range riskList {
 		list = append(list, r)
@@ -1427,6 +1461,9 @@ func PredictionReport(f ReportFilter) (*ReportEnvelope, error) {
 		Basis       string  `json:"basis"`
 		SampleCount int     `json:"sample_count"`
 		Interval    float64 `json:"interval"`
+		// LastFollowUpAt 最近一次主动联系时间（空表示从未联系）：报表行要能区分
+		// 「没来」和「根本没联系过」，否则名单没法当待办用。
+		LastFollowUpAt string `json:"last_follow_up_at"`
 	}
 	rows := make([]predRow, 0)
 	in7, in14, in30 := 0, 0, 0
@@ -1454,18 +1491,19 @@ func PredictionReport(f ReportFilter) (*ReportEnvelope, error) {
 			continue
 		}
 		rows = append(rows, predRow{
-			MemberID:    m.ID,
-			Name:        m.Name,
-			AccountID:   m.AccountID,
-			LastVisit:   p.LastVisit,
-			PredictDate: p.PredictDate,
-			RangeStart:  p.RangeStart,
-			RangeEnd:    p.RangeEnd,
-			Prob30:      round2(p.Prob30 * 100),
-			Confidence:  p.Confidence,
-			Basis:       p.Basis,
-			SampleCount: p.SampleCount,
-			Interval:    round2(p.Interval),
+			MemberID:       m.ID,
+			Name:           m.Name,
+			AccountID:      m.AccountID,
+			LastVisit:      p.LastVisit,
+			PredictDate:    p.PredictDate,
+			RangeStart:     p.RangeStart,
+			RangeEnd:       p.RangeEnd,
+			Prob30:         round2(p.Prob30 * 100),
+			Confidence:     p.Confidence,
+			Basis:          p.Basis,
+			SampleCount:    p.SampleCount,
+			Interval:       round2(p.Interval),
+			LastFollowUpAt: fmtTimeOrEmpty(m.LastFollowUpAt),
 		})
 		if p.Confidence == "high" {
 			highConf++
@@ -1504,6 +1542,15 @@ func PredictionReport(f ReportFilter) (*ReportEnvelope, error) {
 		}
 	}
 
+	if f.OnlyUnfollowed {
+		picked := make([]predRow, 0, len(rows))
+		for _, r := range rows {
+			if r.LastFollowUpAt == "" {
+				picked = append(picked, r)
+			}
+		}
+		rows = picked
+	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].PredictDate < rows[j].PredictDate })
 	list := make([]interface{}, 0, len(rows))
 	for _, r := range rows {
@@ -1536,6 +1583,14 @@ func PredictionReport(f ReportFilter) (*ReportEnvelope, error) {
 	}
 	cacheSet(key, env)
 	return env, nil
+}
+
+// fmtTimeOrEmpty 时间指针转字符串，空指针返回空串：报表 JSON 里统一用空串表示「从未」。
+func fmtTimeOrEmpty(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.Format("2006-01-02 15:04:05")
 }
 
 func round2(v float64) float64 {

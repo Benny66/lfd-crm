@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/xuri/excelize/v2"
 )
@@ -1395,5 +1396,85 @@ func Test_ExportOrders_ByFilter(t *testing.T) {
 	database.DB.Where("action = ?", models.BarberAuditActionExport).Find(&logs)
 	if len(logs) != 1 {
 		t.Fatalf("导出应写 1 条审计日志，实际 %d", len(logs))
+	}
+}
+
+// Test_GetOrderList_Keyword 按人检索：成员姓名 / 账户称呼 / 账户手机号三路都能命中，
+// 且必须与其它筛选条件取交集（OR 不能越出筛选范围）。
+func Test_GetOrderList_Keyword(t *testing.T) {
+	setupBarberTestDB(t)
+	ensureDefaultBarberStaff(t)
+	accTang, memTang := mustCreateAccount(t, "13900002001", "唐糖")
+	_, memWang := mustCreateAccount(t, "13900002002", "王小明")
+	// 给唐家的账户起称呼，验证称呼这一路也能命中
+	database.DB.Model(&models.BarberAccount{}).Where("id = ?", accTang.ID).Update("title", "唐家（新客）")
+
+	item := mustItem(t, "剪发", 12800)
+	if _, err := CreateOrder(orderInput(memTang.ID, 1, OrderItemInput{ItemID: item.ID, Qty: 1})); err != nil {
+		t.Fatalf("开单失败: %v", err)
+	}
+	if _, err := CreateOrder(orderInput(memWang.ID, 1, OrderItemInput{ItemID: item.ID, Qty: 1})); err != nil {
+		t.Fatalf("开单失败: %v", err)
+	}
+	scope := &models.DataScope{All: true}
+
+	cases := []struct {
+		name    string
+		keyword string
+		want    int64
+	}{
+		{"命中成员姓名", "唐糖", 1},
+		{"命中账户称呼", "唐家", 1},
+		{"命中账户手机号中段", "2001", 1},
+		{"多个关键字取并集", "唐", 1},
+		{"无匹配", "不存在的人", 0},
+	}
+	for _, c := range cases {
+		_, total, err := GetOrderList(1, 10, OrderListFilter{Keyword: c.keyword}, scope)
+		if err != nil {
+			t.Fatalf("%s 查询失败: %v", c.name, err)
+		}
+		if total != c.want {
+			t.Fatalf("%s（keyword=%q）应命中 %d 笔，实际 %d", c.name, c.keyword, c.want, total)
+		}
+	}
+
+	// 关键字与状态筛选必须取交集：待支付关键字命中，但筛「已完成」时应为 0
+	_, total, err := GetOrderList(1, 10,
+		OrderListFilter{Keyword: "唐糖", Status: models.OrderStatusPaid}, scope)
+	if err != nil {
+		t.Fatalf("组合筛选失败: %v", err)
+	}
+	if total != 0 {
+		t.Fatalf("关键字与状态应取交集，实际 %d 笔", total)
+	}
+}
+
+// Test_GetOrderList_PendingUsesCreatedAt 待支付单没有 paid_at，日期筛选必须按 created_at 落位。
+//
+// 否则「今天的待支付单」在订单页凭空消失，而首页待支付数按 created_at 统计又显示 1，
+// 店员会以为系统丢单。
+func Test_GetOrderList_PendingUsesCreatedAt(t *testing.T) {
+	setupBarberTestDB(t)
+	ensureDefaultBarberStaff(t)
+	_, mem := mustCreateAccount(t, "13900004001", "待付客户")
+	item := mustItem(t, "剪发", 12800)
+
+	if _, err := CreateOrder(orderInput(mem.ID, 1, OrderItemInput{ItemID: item.ID, Qty: 1})); err != nil {
+		t.Fatalf("开单失败: %v", err)
+	}
+
+	now := time.Now()
+	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	end := start.AddDate(0, 0, 1)
+
+	list, total, err := GetOrderList(1, 10,
+		OrderListFilter{Start: &start, End: &end, Status: models.OrderStatusPending},
+		&models.DataScope{All: true})
+	if err != nil {
+		t.Fatalf("查列表失败: %v", err)
+	}
+	if total != 1 || len(list) != 1 || list[0].PaidAt != nil {
+		t.Fatalf("今日待支付单应被日期筛选命中，实际 total=%d len=%d", total, len(list))
 	}
 }

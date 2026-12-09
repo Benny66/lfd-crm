@@ -61,7 +61,9 @@
           <template #default="{ row }">{{ relationLabel(row.relation) }}</template>
         </el-table-column>
         <el-table-column prop="phone_masked" label="手机号" width="140" />
-        <el-table-column prop="account_id" label="账户ID" width="80" />
+        <el-table-column label="账户" min-width="170">
+          <template #default="{ row }">{{ row.account_title || '-' }}</template>
+        </el-table-column>
         <el-table-column label="最近到店" width="170">
           <template #default="{ row }">{{ fmtTime(row.last_visit_at) }}</template>
         </el-table-column>

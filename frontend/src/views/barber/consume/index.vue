@@ -8,6 +8,17 @@
         </div>
       </template>
 
+      <el-alert
+        v-if="isEdit"
+        class="mb12"
+        :type="itemsLocked ? 'info' : 'warning'"
+        :closable="false"
+        show-icon
+        :title="itemsLocked
+          ? '已支付订单：只能修改备注与理发档案，项目与金额已锁定'
+          : '待支付订单：可修改项目、数量与折扣；成员、发型师和支付方式不可换'"
+      />
+
       <el-form :model="form" label-width="100px" v-loading="pageLoading">
         <el-divider content-position="left">基本信息</el-divider>
         <el-row :gutter="16">
@@ -66,7 +77,7 @@
         <el-table :data="serviceRows" border size="small" data-tour="consume-services">
           <el-table-column label="选择" width="60">
             <template #default="{ row }">
-              <el-checkbox v-model="row.checked" :disabled="isEdit" />
+              <el-checkbox v-model="row.checked" :disabled="itemsLocked" />
             </template>
           </el-table-column>
           <el-table-column prop="name" label="项目" min-width="140" />
@@ -80,7 +91,7 @@
                 :min="0"
                 :max="99"
                 size="small"
-                :disabled="isEdit || !row.checked"
+                :disabled="itemsLocked || !row.checked"
               />
             </template>
           </el-table-column>
@@ -91,13 +102,22 @@
                 :min="0"
                 :precision="2"
                 size="small"
-                :disabled="isEdit || !row.checked"
+                :disabled="itemsLocked || !row.checked"
               />
             </template>
           </el-table-column>
         </el-table>
 
         <el-divider content-position="left">支付方式拆分</el-divider>
+        <el-alert
+          v-if="isEdit"
+          class="mb12"
+          type="info"
+          :closable="false"
+          show-icon
+          title="支付方式与金额在订单保存后不可修改；如需换支付方式，请取消订单后重新开单"
+        />
+        <template v-else>
         <div class="pay-toolbar" data-tour="consume-payments">
           <el-button
             v-for="m in PAY_METHODS"
@@ -166,6 +186,7 @@
             </template>
           </el-table-column>
         </el-table>
+        </template>
         <div class="amount-bar">
           <span>应收：{{ yuan(receivable) }} 元</span>
           <span>已分配：{{ yuan(allocated) }} 元</span>
@@ -275,6 +296,9 @@ const pageLoading = ref(false)
 const submitting = ref(false)
 const isEdit = ref(false)
 const editOrderId = ref(0)
+// 编辑态订单原状态：1=待支付。只有待支付能改项目/数量/折扣，已支付只留备注与档案。
+const editStatus = ref(0)
+const itemsLocked = computed(() => isEdit.value && editStatus.value !== 1)
 const stylists = ref([])
 const serviceItems = ref([])
 const serviceRows = ref([])
@@ -368,7 +392,7 @@ watch(
 )
 const canSubmit = computed(() => {
   if (pageLoading.value || submitting.value) return false
-  if (isEdit.value) return form.member_id > 0
+  if (isEdit.value) return form.member_id > 0 && (itemsLocked.value || selectedServices.value.length > 0)
   return (
     form.member_id > 0 &&
     form.stylist_id > 0 &&
@@ -427,6 +451,7 @@ async function loadForEdit(id) {
     ])
     const detail = orderRes.data || {}
     const order = detail.order || {}
+    editStatus.value = order.status || 0
     form.member_id = order.member_id || 0
     form.stylist_id = order.stylist_id || 0
     form.order_source = order.order_source || 1
@@ -466,7 +491,18 @@ function buildPayload(edit) {
     satisfaction: Number(form.satisfaction || 0),
     feedback: form.feedback,
   }
-  if (edit) return profile
+  if (edit) {
+    // 已支付订单后端只认备注与档案，不发 items 避免无意义的校验往返
+    if (itemsLocked.value) return profile
+    return {
+      ...profile,
+      items: selectedServices.value.map((r) => ({
+        item_id: r.id,
+        qty: Number(r.qty),
+        discount_cents: toCents(r.discount_yuan),
+      })),
+    }
+  }
   return {
     member_id: Number(form.member_id),
     stylist_id: Number(form.stylist_id),

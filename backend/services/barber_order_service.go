@@ -503,60 +503,65 @@ type UpdateOrderInput struct {
 
 // UpdateOrder 修改订单。
 //
-// 已支付订单 MUST 只允许改备注：试图改金额或明细一律拒绝。
+// 待支付订单可改明细与折扣（重算应收），已支付订单 MUST 只允许改备注。
 func UpdateOrder(id uint, in UpdateOrderInput) error {
 	var order models.BarberOrder
 	if err := database.DB.First(&order, id).Error; err != nil {
 		return ErrOrderNotFound
 	}
+	return database.DB.Transaction(func(tx *gorm.DB) error {
+		return applyOrderUpdateTx(tx, order, in)
+	})
+}
 
+// applyOrderUpdateTx 订单修改的事务内实现，供「订单修改接口」与「一次消费保存」共用。
+//
+// 共用是刻意的：两处入口若各写一份，迟早出现「PC 能改、H5 不让改」的口径漂移。
+// 规则只有一条分界——待支付可改项目/数量/折扣并重算应收，已支付一律锁死，只留备注。
+func applyOrderUpdateTx(tx *gorm.DB, order models.BarberOrder, in UpdateOrderInput) error {
 	wantsAmountChange := len(in.Items) > 0 || in.DiscountCents != nil
 	if order.Status != models.OrderStatusPending && wantsAmountChange {
 		return errors.New("已支付订单不允许修改金额与项目")
 	}
 
-	return database.DB.Transaction(func(tx *gorm.DB) error {
-		if wantsAmountChange {
-			items, receivable, lineDiscount, err := buildOrderItems(tx, in.Items)
-			if err != nil {
-				return err
-			}
-			totalDiscount := lineDiscount
-			if in.DiscountCents != nil {
-				totalDiscount += *in.DiscountCents
-			}
-			if totalDiscount < 0 || totalDiscount > receivable {
-				return errors.New("折扣金额不能大于应收金额")
-			}
-			if err := tx.Where("order_id = ?", order.ID).Delete(&models.BarberOrderItem{}).Error; err != nil {
-				return err
-			}
-			for i := range items {
-				items[i].OrderID = order.ID
-				if err := tx.Create(&items[i]).Error; err != nil {
-					return err
-				}
-			}
-			if err := tx.Model(&models.BarberOrder{}).Where("id = ?", order.ID).Updates(map[string]interface{}{
-				"receivable_cents": receivable,
-				"discount_cents":   totalDiscount,
-				"paid_cents":       receivable - totalDiscount,
-			}).Error; err != nil {
+	updates := make(map[string]interface{}, 4)
+	if wantsAmountChange {
+		items, receivable, lineDiscount, err := buildOrderItems(tx, in.Items)
+		if err != nil {
+			return err
+		}
+		totalDiscount := lineDiscount
+		if in.DiscountCents != nil {
+			totalDiscount += *in.DiscountCents
+		}
+		if totalDiscount < 0 || totalDiscount > receivable {
+			return errors.New("折扣金额不能大于应收金额")
+		}
+		if err := tx.Where("order_id = ?", order.ID).Delete(&models.BarberOrderItem{}).Error; err != nil {
+			return err
+		}
+		for i := range items {
+			items[i].OrderID = order.ID
+			if err := tx.Create(&items[i]).Error; err != nil {
 				return err
 			}
 		}
+		updates["receivable_cents"] = receivable
+		updates["discount_cents"] = totalDiscount
+		updates["paid_cents"] = receivable - totalDiscount
+	}
 
-		if in.Remark != nil {
-			if len([]rune(*in.Remark)) > 500 {
-				return errors.New("备注不能超过 500 字")
-			}
-			if err := tx.Model(&models.BarberOrder{}).Where("id = ?", order.ID).
-				Update("remark", strings.TrimSpace(*in.Remark)).Error; err != nil {
-				return err
-			}
+	if in.Remark != nil {
+		if len([]rune(*in.Remark)) > 500 {
+			return errors.New("备注不能超过 500 字")
 		}
+		updates["remark"] = strings.TrimSpace(*in.Remark)
+	}
+
+	if len(updates) == 0 {
 		return nil
-	})
+	}
+	return tx.Model(&models.BarberOrder{}).Where("id = ?", order.ID).Updates(updates).Error
 }
 
 // ==================== 退款 ====================
@@ -1130,11 +1135,14 @@ func ExportOrders(filter OrderListFilter, scope *models.DataScope, operatorID ui
 type OrderListFilter struct {
 	MemberID      uint
 	PhoneLastFour string
-	StylistID     uint
-	PayMethod     int
-	Status        int
-	Start         *time.Time
-	End           *time.Time
+	// Keyword 按人检索：同时匹配成员姓名、账户称呼与账户手机号。
+	// 店员经常只记得「唐糖」或「王家」，不该被要求先背出手机号后四位。
+	Keyword   string
+	StylistID uint
+	PayMethod int
+	Status    int
+	Start     *time.Time
+	End       *time.Time
 	// MinPaidCents 实收金额下限（分，闭区间）；0 表示不限
 	MinPaidCents int64
 	// MaxPaidCents 实收金额上限（分，闭区间）；0 表示不限
@@ -1148,6 +1156,8 @@ type OrderListItem struct {
 	StylistName string `json:"stylist_name"`
 	// MemberName 消费成员姓名
 	MemberName string `json:"member_name"`
+	// AccountTitle 账户称呼；列表用它代替 account_id 展示
+	AccountTitle string `json:"account_title"`
 }
 
 // Stylist 发型师候选项（开单选择器与订单列表筛选用）。
@@ -1228,6 +1238,16 @@ func GetOrderList(page, pageSize int, filter OrderListFilter, scope *models.Data
 			database.DB.Model(&models.BarberAccount{}).
 				Select("id").Where("phone LIKE ?", "%"+tail))
 	}
+	if kw := strings.TrimSpace(filter.Keyword); kw != "" {
+		// 一条 SQL 三路匹配，外层用括号把 OR 收进单个 Where，
+		// 否则 OR 会与前面的数据范围/状态条件平铺，越出筛选条件。
+		like := "%" + kw + "%"
+		query = query.Where(
+			"(EXISTS (SELECT 1 FROM barber_members km WHERE km.id = barber_orders.member_id AND km.name LIKE ?)"+
+				" OR EXISTS (SELECT 1 FROM barber_accounts ka WHERE ka.id = barber_orders.account_id"+
+				" AND (ka.phone LIKE ? OR ka.title LIKE ?)))",
+			like, like, like)
+	}
 	if filter.PayMethod > 0 {
 		// 用 EXISTS 而非 JOIN：JOIN 会在组合支付时把一笔订单放大成多行。
 		query = query.Where("EXISTS (?)",
@@ -1235,11 +1255,13 @@ func GetOrderList(page, pageSize int, filter OrderListFilter, scope *models.Data
 				Select("1").
 				Where("barber_order_payments.order_id = barber_orders.id AND barber_order_payments.method = ?", filter.PayMethod))
 	}
+	// 日期口径：已支付按 paid_at，待支付还没收钱，只能按 created_at 落到当天，
+	// 否则「今天的待支付单」会在订单页凭空消失（首页待支付数是按 created_at 统计的）。
 	if filter.Start != nil {
-		query = query.Where("barber_orders.paid_at >= ?", *filter.Start)
+		query = query.Where("COALESCE(barber_orders.paid_at, barber_orders.created_at) >= ?", *filter.Start)
 	}
 	if filter.End != nil {
-		query = query.Where("barber_orders.paid_at <= ?", *filter.End)
+		query = query.Where("COALESCE(barber_orders.paid_at, barber_orders.created_at) <= ?", *filter.End)
 	}
 	if filter.MinPaidCents > 0 {
 		query = query.Where("barber_orders.paid_cents >= ?", filter.MinPaidCents)
@@ -1271,13 +1293,19 @@ func GetOrderList(page, pageSize int, filter OrderListFilter, scope *models.Data
 	}
 	stylistNames := lookupUserNames(stylistIDs)
 	memberNames := lookupMemberNames(memberIDs)
+	accountIDs := make([]uint, 0, len(list))
+	for _, o := range list {
+		accountIDs = append(accountIDs, o.AccountID)
+	}
+	accountDisplay := accountCards(accountIDs)
 
 	items := make([]OrderListItem, 0, len(list))
 	for _, o := range list {
 		items = append(items, OrderListItem{
-			BarberOrder: o,
-			StylistName: stylistDisplayName(o.StylistID, stylistNames),
-			MemberName:  memberNames[o.MemberID],
+			BarberOrder:  o,
+			StylistName:  stylistDisplayName(o.StylistID, stylistNames),
+			MemberName:   memberNames[o.MemberID],
+			AccountTitle: accountDisplay[o.AccountID].Title,
 		})
 	}
 	return items, total, nil
@@ -1327,6 +1355,9 @@ type OrderDetail struct {
 	StylistName string `json:"stylist_name"`
 	// Refunds 退款记录（整单退款与部分退款都留痕）
 	Refunds []models.BarberOrderRefund `json:"refunds"`
+	// CardBriefs 次卡支付涉及的卡信息（card_id → 卡号与绑定项目）：详情页展示「卡号 · 项目」，
+	// 不再把 card_id 裸给店员。
+	CardBriefs map[uint]CardBrief `json:"card_briefs"`
 }
 
 // GetOrderDetail 订单详情：明细、支付拆分、积分流水与余额流水。
@@ -1358,7 +1389,34 @@ func GetOrderDetail(id uint) (*OrderDetail, error) {
 		Find(&detail.Refunds).Error; err != nil {
 		return nil, err
 	}
+	detail.CardBriefs = lookupCardBriefs(detail.Payments)
 	return detail, nil
+}
+
+// CardBrief 次卡展示信息。
+type CardBrief struct {
+	CardNo   string `json:"card_no"`
+	ItemName string `json:"item_name"`
+}
+
+// lookupCardBriefs 按支付行里的 card_id 批量取卡号与项目名（一次查询，避免逐行回查）。
+func lookupCardBriefs(payments []models.BarberOrderPayment) map[uint]CardBrief {
+	out := make(map[uint]CardBrief)
+	ids := make([]uint, 0, len(payments))
+	for _, p := range payments {
+		if p.CardID > 0 {
+			ids = append(ids, p.CardID)
+		}
+	}
+	if len(ids) == 0 {
+		return out
+	}
+	var cards []models.BarberCard
+	database.DB.Select("id", "card_no", "item_name").Where("id IN ?", ids).Find(&cards)
+	for _, c := range cards {
+		out[c.ID] = CardBrief{CardNo: c.CardNo, ItemName: c.ItemName}
+	}
+	return out
 }
 
 // TodaySummary 店员端首页的今日概览（openspec/changes/mobile-staff-workbench）。

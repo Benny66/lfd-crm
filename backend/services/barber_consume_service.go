@@ -180,16 +180,28 @@ func UpdateConsumeByOrder(orderID uint, in ConsumeInput, operatorID uint) error 
 			return err
 		}
 
+		// 成员、发型师与支付方式在订单落库后不可换：换人换支付都要回滚资金与积分，
+		// 属于「取消后重开」而不是「编辑」。前端编辑态不提交这些字段，这里再兜一层。
+		if in.MemberID != 0 && in.MemberID != order.MemberID {
+			return errors.New("消费成员不可修改，如需换人请取消订单后重新开单")
+		}
+		if in.StylistID != 0 && in.StylistID != order.StylistID {
+			return errors.New("发型师不可修改，如需换人请取消订单后重新开单")
+		}
+		if len(in.Payments) > 0 {
+			return errors.New("支付方式在订单保存后不可修改，如需更换请取消订单后重新开单")
+		}
+
 		remark := strings.TrimSpace(in.Remark)
-		// 按既有 UpdateOrder 规则透传金额/项目输入，让 updateConsumeOrderRemarkTx 的
-		// 已支付拒绝分支生效。DiscountCents 是值类型，仅在非零时取指针，
-		// 否则 &in.DiscountCents 永远非 nil 会让「仅改备注」也被误拒。
+		// 透传金额/项目输入，由共用的 applyOrderUpdateTx 判定：待支付可改项目与折扣
+		// （重算应收），已支付一律锁死只留备注。DiscountCents 是值类型，仅在非零时
+		// 取指针，否则 &in.DiscountCents 永远非 nil 会让「仅改备注」也被误拒。
 		var discount *int64
 		if in.DiscountCents != 0 {
 			d := in.DiscountCents
 			discount = &d
 		}
-		if err := updateConsumeOrderRemarkTx(tx, order, UpdateOrderInput{
+		if err := updateConsumeOrderTx(tx, order, UpdateOrderInput{
 			Remark:        &remark,
 			Items:         in.Items,
 			DiscountCents: discount,
@@ -226,20 +238,11 @@ func UpdateConsumeByOrder(orderID uint, in ConsumeInput, operatorID uint) error 
 	})
 }
 
-// updateConsumeOrderRemarkTx 在给定 tx 内按「已支付仅改备注」规则更新订单。
+// updateConsumeOrderTx 在给定 tx 内更新订单（一次消费保存的订单部分）。
 //
 // 不直接调用 UpdateOrder：它自身开启新事务，在组合事务内调用会脱离当前事务
-// （SQLite 下还会与外层写锁互等）。这里复用 UpdateOrderInput 结构与同一校验口径。
-func updateConsumeOrderRemarkTx(tx *gorm.DB, order models.BarberOrder, in UpdateOrderInput) error {
-	if in.Remark == nil {
-		return nil
-	}
-	if order.Status != models.OrderStatusPending && (len(in.Items) > 0 || in.DiscountCents != nil) {
-		return errors.New("已支付订单不允许修改金额与项目")
-	}
-	if len([]rune(*in.Remark)) > 500 {
-		return errors.New("备注不能超过 500 字")
-	}
-	return tx.Model(&models.BarberOrder{}).Where("id = ?", order.ID).
-		Update("remark", strings.TrimSpace(*in.Remark)).Error
+// （SQLite 下还会与外层写锁互等）。故复用 applyOrderUpdateTx 的同一实现与口径：
+// 待支付可改项目/数量/折扣并重算应收，已支付只留备注。
+func updateConsumeOrderTx(tx *gorm.DB, order models.BarberOrder, in UpdateOrderInput) error {
+	return applyOrderUpdateTx(tx, order, in)
 }

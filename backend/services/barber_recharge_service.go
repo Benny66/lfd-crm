@@ -254,11 +254,18 @@ type RechargeListFilter struct {
 	End       *time.Time
 }
 
+// RechargeListItem 充值记录行：附带账户称呼与脱敏手机号。
+type RechargeListItem struct {
+	models.BarberRecharge
+	AccountTitle       string `json:"account_title"`
+	AccountPhoneMasked string `json:"account_phone_masked"`
+}
+
 // GetRechargeList 充值记录列表（倒序分页）。
 //
 // scope 由路由上的 middleware.DataScope("recharges") 解析后透传；
 // Owner 列为 barber_recharges.operator_id（design 第四节）。
-func GetRechargeList(page, pageSize int, filter RechargeListFilter, scope *models.DataScope) ([]models.BarberRecharge, int64, error) {
+func GetRechargeList(page, pageSize int, filter RechargeListFilter, scope *models.DataScope) ([]RechargeListItem, int64, error) {
 	query := ApplyDataScope(database.DB.Model(&models.BarberRecharge{}), scope, ScopeColumns{Owner: "operator_id"})
 	if filter.AccountID > 0 {
 		query = query.Where("account_id = ?", filter.AccountID)
@@ -284,7 +291,21 @@ func GetRechargeList(page, pageSize int, filter RechargeListFilter, scope *model
 		Find(&list).Error; err != nil {
 		return nil, 0, err
 	}
-	return list, total, nil
+	accountIDs := make([]uint, 0, len(list))
+	for _, r := range list {
+		accountIDs = append(accountIDs, r.AccountID)
+	}
+	display := accountCards(accountIDs)
+	items := make([]RechargeListItem, 0, len(list))
+	for _, r := range list {
+		d := display[r.AccountID]
+		items = append(items, RechargeListItem{
+			BarberRecharge:     r,
+			AccountTitle:       d.Title,
+			AccountPhoneMasked: d.PhoneMasked,
+		})
+	}
+	return items, total, nil
 }
 
 // ==================== 余额流水 ====================
@@ -298,11 +319,18 @@ type BalanceLedgerFilter struct {
 	End        *time.Time
 }
 
+// BalanceLedgerListItem 余额流水行：附带账户称呼与脱敏手机号。
+type BalanceLedgerListItem struct {
+	models.BarberBalanceLedger
+	AccountTitle       string `json:"account_title"`
+	AccountPhoneMasked string `json:"account_phone_masked"`
+}
+
 // GetBalanceLedgerList 余额流水查询（按账户、成员、时间区间，时间倒序）。
 //
 // scope 由路由上的 middleware.DataScope("balance_ledgers") 解析后透传；
 // Owner 列为 barber_balance_ledgers.operator_id。
-func GetBalanceLedgerList(page, pageSize int, filter BalanceLedgerFilter, scope *models.DataScope) ([]models.BarberBalanceLedger, int64, error) {
+func GetBalanceLedgerList(page, pageSize int, filter BalanceLedgerFilter, scope *models.DataScope) ([]BalanceLedgerListItem, int64, error) {
 	query := ApplyDataScope(database.DB.Model(&models.BarberBalanceLedger{}), scope, ScopeColumns{Owner: "operator_id"})
 	if filter.AccountID > 0 {
 		query = query.Where("account_id = ?", filter.AccountID)
@@ -331,7 +359,21 @@ func GetBalanceLedgerList(page, pageSize int, filter BalanceLedgerFilter, scope 
 		Find(&list).Error; err != nil {
 		return nil, 0, err
 	}
-	return list, total, nil
+	accountIDs := make([]uint, 0, len(list))
+	for _, l := range list {
+		accountIDs = append(accountIDs, l.AccountID)
+	}
+	display := accountCards(accountIDs)
+	items := make([]BalanceLedgerListItem, 0, len(list))
+	for _, l := range list {
+		d := display[l.AccountID]
+		items = append(items, BalanceLedgerListItem{
+			BarberBalanceLedger: l,
+			AccountTitle:        d.Title,
+			AccountPhoneMasked:  d.PhoneMasked,
+		})
+	}
+	return items, total, nil
 }
 
 // AdjustBalanceInput 余额手工调整入参。
@@ -527,11 +569,18 @@ type CardListFilter struct {
 	Status    int
 }
 
+// CardListItem 次卡列表行：附带账户称呼与脱敏手机号，列表直接展示不必再查账户。
+type CardListItem struct {
+	models.BarberCard
+	AccountTitle       string `json:"account_title"`
+	AccountPhoneMasked string `json:"account_phone_masked"`
+}
+
 // GetCardList 次卡列表（按账户），展示项目名称、总次数、剩余次数与状态。
 //
 // scope 由路由上的 middleware.DataScope("cards") 解析后透传；
 // Owner 列为 barber_cards.operator_id。
-func GetCardList(page, pageSize int, filter CardListFilter, scope *models.DataScope) ([]models.BarberCard, int64, error) {
+func GetCardList(page, pageSize int, filter CardListFilter, scope *models.DataScope) ([]CardListItem, int64, error) {
 	query := ApplyDataScope(database.DB.Model(&models.BarberCard{}), scope, ScopeColumns{Owner: "operator_id"})
 	if filter.AccountID > 0 {
 		query = query.Where("account_id = ?", filter.AccountID)
@@ -551,7 +600,21 @@ func GetCardList(page, pageSize int, filter CardListFilter, scope *models.DataSc
 		Find(&list).Error; err != nil {
 		return nil, 0, err
 	}
-	return list, total, nil
+	accountIDs := make([]uint, 0, len(list))
+	for _, c := range list {
+		accountIDs = append(accountIDs, c.AccountID)
+	}
+	display := accountCards(accountIDs)
+	items := make([]CardListItem, 0, len(list))
+	for _, c := range list {
+		d := display[c.AccountID]
+		items = append(items, CardListItem{
+			BarberCard:         c,
+			AccountTitle:       d.Title,
+			AccountPhoneMasked: d.PhoneMasked,
+		})
+	}
+	return items, total, nil
 }
 
 // ==================== 导出 ====================

@@ -434,5 +434,26 @@ func GetMemberAvatarFile(c *gin.Context) {
 	_, _ = io.Copy(c.Writer, file)
 }
 
+// MarkBarberMemberFollowUp 标记成员已回访（POST /members/:id/follow-up）。
+//
+// 幂等：重复调用只刷新时间戳，不新增任何记录。
+func MarkBarberMemberFollowUp(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		utils.Fail(c, 400, "无效的成员ID")
+		return
+	}
+	at, err := services.MarkMemberFollowUp(uint(id))
+	if err != nil {
+		if errors.Is(err, services.ErrMemberNotFound) {
+			utils.FailWithStatus(c, 404, 404, "成员不存在")
+			return
+		}
+		utils.Fail(c, 500, err.Error())
+		return
+	}
+	utils.Success(c, gin.H{"member_id": id, "last_follow_up_at": at})
+}
+
 // 编译期断言：确保 models 常量在本文件被引用（避免误删 import）。
 var _ = models.ConsentTypeInfo

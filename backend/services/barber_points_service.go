@@ -271,11 +271,20 @@ type PointsLedgerFilter struct {
 	End        *time.Time
 }
 
+// PointsLedgerListItem 积分流水行：附带账户称呼与脱敏手机号。
+type PointsLedgerListItem struct {
+	models.BarberPointsLedger
+	AccountTitle       string `json:"account_title"`
+	AccountPhoneMasked string `json:"account_phone_masked"`
+	// MemberName 消费成员姓名：积分流水也可能按人查，不该让店员对着成员 id 猜是谁
+	MemberName string `json:"member_name"`
+}
+
 // GetPointsLedgerList 积分流水查询（按账户、成员、时间区间，时间倒序）。
 //
 // scope 由路由上的 middleware.DataScope("points_ledgers") 解析后透传；
 // Owner 列为 barber_points_ledgers.operator_id。
-func GetPointsLedgerList(page, pageSize int, filter PointsLedgerFilter, scope *models.DataScope) ([]models.BarberPointsLedger, int64, error) {
+func GetPointsLedgerList(page, pageSize int, filter PointsLedgerFilter, scope *models.DataScope) ([]PointsLedgerListItem, int64, error) {
 	query := ApplyDataScope(database.DB.Model(&models.BarberPointsLedger{}), scope, ScopeColumns{Owner: "operator_id"})
 
 	if filter.AccountID > 0 {
@@ -308,7 +317,27 @@ func GetPointsLedgerList(page, pageSize int, filter PointsLedgerFilter, scope *m
 		Find(&list).Error; err != nil {
 		return nil, 0, err
 	}
-	return list, total, nil
+	accountIDs := make([]uint, 0, len(list))
+	for _, l := range list {
+		accountIDs = append(accountIDs, l.AccountID)
+	}
+	display := accountCards(accountIDs)
+	memberIDs := make([]uint, 0, len(list))
+	for _, l := range list {
+		memberIDs = append(memberIDs, l.MemberID)
+	}
+	memberNames := lookupMemberNames(memberIDs)
+	items := make([]PointsLedgerListItem, 0, len(list))
+	for _, l := range list {
+		d := display[l.AccountID]
+		items = append(items, PointsLedgerListItem{
+			BarberPointsLedger: l,
+			AccountTitle:       d.Title,
+			AccountPhoneMasked: d.PhoneMasked,
+			MemberName:         memberNames[l.MemberID],
+		})
+	}
+	return items, total, nil
 }
 
 // ErrPointsLedgerNotFound 积分流水不存在（controller 转业务码 404）。

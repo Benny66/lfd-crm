@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint . --config ../eslint.config.js",
-    "smoke:workbench": "node scripts/smoke-workbench.mjs"
+    "smoke:workbench": "node scripts/smoke-workbench.mjs",
+    "smoke:ux": "node scripts/smoke-ux.mjs"
   },
   "dependencies": {
     "axios": "^1.6.8",

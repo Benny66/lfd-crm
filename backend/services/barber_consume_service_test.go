@@ -442,3 +442,125 @@ func Test_Consume_ThreeListsConsistent(t *testing.T) {
 	checkLists(&models.DataScope{All: true}, "全量")
 	checkLists(&models.DataScope{SelfID: 1}, "发型师 self")
 }
+
+// Test_UpdateConsume_PendingCanChangeItems 待支付订单可改项目/数量/折扣并重算应收。
+//
+// 这是批 2「编辑消费」的核心口径：已支付锁死，但待支付 MUST 能改，
+// 否则「编辑消费」就退化成「只能改备注」。
+func Test_UpdateConsume_PendingCanChangeItems(t *testing.T) {
+	setupBarberTestDB(t)
+	ensureDefaultBarberStaff(t)
+	_, mem, item, _ := consumeFixture(t, "13600000021", 12800)
+	other := mustItem(t, "洗吹", 3800)
+
+	order, err := CreateOrder(orderInput(mem.ID, 1, OrderItemInput{ItemID: item.ID, Qty: 1}))
+	if err != nil {
+		t.Fatalf("开单失败: %v", err)
+	}
+	// 待支付订单还没理发记录：补一条，编辑路径要求订单与理发记录成对存在
+	database.DB.Create(&models.BarberHaircutRecord{
+		MemberID: mem.ID, AccountID: mem.AccountID, OrderID: order.ID,
+		ServiceDate: order.CreatedAt, StylistID: 1, OperatorID: 1,
+	})
+
+	err = UpdateConsumeByOrder(order.ID, ConsumeInput{
+		Items: []OrderItemInput{
+			{ItemID: item.ID, Qty: 2, DiscountCents: 1000},
+			{ItemID: other.ID, Qty: 1},
+		},
+		Remark:     "加了一个洗吹",
+		OperatorID: 1,
+	}, 1)
+	if err != nil {
+		t.Fatalf("待支付订单改项目应成功，实际 %v", err)
+	}
+
+	var updated models.BarberOrder
+	database.DB.First(&updated, order.ID)
+	// 12800*2 - 1000 + 3800 = 29400
+	if updated.ReceivableCents != 29400 || updated.DiscountCents != 1000 || updated.PaidCents != 28400 {
+		t.Fatalf("应收/折扣应重算为 29400/1000/28400，实际 %d/%d/%d",
+			updated.ReceivableCents, updated.DiscountCents, updated.PaidCents)
+	}
+	if updated.Status != models.OrderStatusPending {
+		t.Fatalf("编辑 MUST NOT 改变订单状态，实际 %d", updated.Status)
+	}
+	if updated.Remark != "加了一个洗吹" {
+		t.Fatalf("备注应更新，实际 %q", updated.Remark)
+	}
+
+	var items []models.BarberOrderItem
+	database.DB.Where("order_id = ?", order.ID).Order("id ASC").Find(&items)
+	if len(items) != 2 || items[0].Qty != 2 || items[0].DiscountCents != 1000 {
+		t.Fatalf("明细应按入参重建，实际 %+v", items)
+	}
+	if n := consumeRowCount(&models.BarberPointsLedger{}); n != 0 {
+		t.Fatalf("待支付编辑 MUST NOT 发积分，实际 %d 条", n)
+	}
+}
+
+// Test_UpdateConsume_PendingRejectsInvalidDiscount 折扣大于应收被拒。
+func Test_UpdateConsume_PendingRejectsInvalidDiscount(t *testing.T) {
+	setupBarberTestDB(t)
+	ensureDefaultBarberStaff(t)
+	_, mem, item, _ := consumeFixture(t, "13600000022", 12800)
+
+	order, err := CreateOrder(orderInput(mem.ID, 1, OrderItemInput{ItemID: item.ID, Qty: 1}))
+	if err != nil {
+		t.Fatalf("开单失败: %v", err)
+	}
+	database.DB.Create(&models.BarberHaircutRecord{
+		MemberID: mem.ID, AccountID: mem.AccountID, OrderID: order.ID,
+		ServiceDate: order.CreatedAt, StylistID: 1, OperatorID: 1,
+	})
+
+	err = UpdateConsumeByOrder(order.ID, ConsumeInput{
+		Items:      []OrderItemInput{{ItemID: item.ID, Qty: 1, DiscountCents: 99999}},
+		OperatorID: 1,
+	}, 1)
+	if err == nil || !strings.Contains(err.Error(), "折扣") {
+		t.Fatalf("超额折扣应被拒，实际 %v", err)
+	}
+
+	var updated models.BarberOrder
+	database.DB.First(&updated, order.ID)
+	if updated.ReceivableCents != 12800 || updated.DiscountCents != 0 {
+		t.Fatalf("被拒修改 MUST NOT 改金额，实际 %+v", updated)
+	}
+}
+
+// Test_UpdateConsume_RejectsMemberStylistPaymentChange 成员、发型师、支付方式在订单保存后不可改。
+func Test_UpdateConsume_RejectsMemberStylistPaymentChange(t *testing.T) {
+	setupBarberTestDB(t)
+	enableConsumeRule(t)
+	_, _, _, in := consumeFixture(t, "13600000023", 12800)
+	result, err := CreateConsume(in)
+	if err != nil {
+		t.Fatalf("一次消费失败: %v", err)
+	}
+
+	cases := []struct {
+		name string
+		edit ConsumeInput
+		want string
+	}{
+		{"换成员", ConsumeInput{MemberID: 999, OperatorID: 1}, "消费成员不可修改"},
+		{"换发型师", ConsumeInput{StylistID: 888, OperatorID: 1}, "发型师不可修改"},
+		{"改支付", ConsumeInput{Payments: []PaymentInput{{Method: models.PayMethodCash, AmountCents: 12800}}, OperatorID: 1}, "支付方式在订单保存后不可修改"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := UpdateConsumeByOrder(result.Order.ID, tc.edit, 1)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("%s 应被拒且提示含「%s」，实际 %v", tc.name, tc.want, err)
+			}
+		})
+	}
+
+	// 原值提交（前端编辑态会带当前 member_id）不应被误拒
+	if err := UpdateConsumeByOrder(result.Order.ID, ConsumeInput{
+		MemberID: in.MemberID, StylistID: in.StylistID, Remark: "原值回传", OperatorID: 1,
+	}, 1); err != nil {
+		t.Fatalf("原值回传不应被拒，实际 %v", err)
+	}
+}

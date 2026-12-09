@@ -187,6 +187,7 @@ func parseOrderListFilter(c *gin.Context) (services.OrderListFilter, error) {
 	return services.OrderListFilter{
 		MemberID:      uint(memberID),
 		PhoneLastFour: c.Query("phone_last_four"),
+		Keyword:       c.Query("keyword"),
 		StylistID:     uint(stylistID),
 		PayMethod:     payMethod,
 		Status:        status,

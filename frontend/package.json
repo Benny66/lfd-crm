@@ -10,7 +10,8 @@
     "lint": "eslint . --config ../eslint.config.js",
     "smoke:guide": "node scripts/smoke-guide.mjs",
     "smoke:forms": "node scripts/smoke-payment-forms.mjs",
-    "smoke:select": "node scripts/smoke-relation-select.mjs"
+    "smoke:select": "node scripts/smoke-relation-select.mjs",
+    "smoke:ux": "node scripts/smoke-ux.mjs"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",

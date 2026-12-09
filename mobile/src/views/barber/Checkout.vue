@@ -23,28 +23,51 @@
       </van-cell-group>
 
       <van-cell-group inset title="选择项目">
-        <van-cell
-          v-for="it in items"
-          :key="it.id"
-          :title="it.name"
-          :label="`${yuan(it.price_cents)} 元 / ${it.duration_minutes} 分钟`"
-        >
-          <template #right-icon>
-            <van-stepper
-              :model-value="qtyOf(it.id)"
-              :min="0"
-              :max="99"
-              @change="(v) => setQty(it.id, v)"
-            />
-          </template>
-        </van-cell>
+        <!-- 上架项目一多就会把「支付方式」挤出首屏：限高内部滚动 + 关键字过滤，
+             已选中的项目始终保留在列表里，避免过滤后看不见自己刚勾的数量 -->
+        <van-field v-model="itemKeyword" placeholder="搜索项目名称" clearable />
+        <div class="item-scroll">
+          <van-cell
+            v-for="it in filteredItems"
+            :key="it.id"
+            :title="it.name"
+            :label="`${yuan(it.price_cents)} 元 / ${it.duration_minutes} 分钟`"
+          >
+            <template #right-icon>
+              <van-stepper
+                :model-value="qtyOf(it.id)"
+                :min="0"
+                :max="99"
+                @change="(v) => setQty(it.id, v)"
+              />
+            </template>
+          </van-cell>
+        </div>
         <van-empty v-if="!items.length" description="暂无上架项目" />
+        <van-empty v-else-if="!filteredItems.length" description="没有匹配的项目" image-size="60" />
       </van-cell-group>
 
       <van-cell-group inset title="支付方式（可组合）">
         <van-cell title="应收金额" :value="`${yuan(receivable)} 元`" />
         <van-cell title="已分配" :value="`${yuan(allocated)} 元`" />
-        <van-cell v-if="diff !== 0" title="差额" :value="`${yuan(Math.abs(diff))} 元`" is-link />
+        <!-- 差额不能挂 is-link 假箭头：整行不可点时箭头会误导用户点击。
+             正差额直接给「补齐」动作，负差额提示多收，让店员自己删行 -->
+        <van-cell
+          v-if="diff > 0"
+          title="还差"
+          :value="`${yuan(diff)} 元`"
+          center
+        >
+          <template #right-icon>
+            <van-button size="small" type="primary" plain @click="fillDiff">补齐</van-button>
+          </template>
+        </van-cell>
+        <van-cell
+          v-else-if="diff < 0"
+          title="多收"
+          :value="`${yuan(-diff)} 元`"
+          label="请减少支付金额或移除多余的支付方式"
+        />
       </van-cell-group>
 
       <van-cell-group inset title="金额拆分">
@@ -90,31 +113,22 @@
           @update:model-value="(v) => (p.card_times = Number(v || 0))"
         />
 
-        <van-cell>
-          <van-button size="small" plain type="primary" @click="addPayment(1)">+现金</van-button>
-          <van-button size="small" plain type="primary" class="ml8" @click="addPayment(2)">+微信</van-button>
-          <van-button size="small" plain type="primary" class="ml8" @click="addPayment(3)">+支付宝</van-button>
+        <!-- 五个支付方式原来挤在一行 24px 高的按钮里，375px 屏上拇指必然点错：
+             改成 2 列网格，按钮高度 44px，储值/次卡各自带可用性说明 -->
+        <div class="pay-grid">
           <van-button
-            size="small"
+            v-for="p in payActions"
+            :key="p.method"
+            size="normal"
             plain
             type="primary"
-            class="ml8"
-            :disabled="storeBalance <= 0"
-            @click="addPayment(4)"
+            class="pay-btn"
+            :disabled="p.disabled"
+            @click="addPayment(p.method)"
           >
-            +储值
+            {{ p.label }}
           </van-button>
-          <van-button
-            size="small"
-            plain
-            type="primary"
-            class="ml8"
-            :disabled="!cards.length"
-            @click="addPayment(6)"
-          >
-            +次卡
-          </van-button>
-        </van-cell>
+        </div>
       </van-cell-group>
 
       <van-cell-group inset title="其他">
@@ -177,6 +191,7 @@ const account = ref(null)
 const items = ref([])
 const cards = ref([])
 const remark = ref('')
+const itemKeyword = ref('')
 const qtyMap = reactive({})
 const payments = ref([])
 const cardPickerVisible = ref(false)
@@ -208,6 +223,23 @@ const orderItems = computed(() =>
     .filter((it) => qtyMap[it.id] > 0)
     .map((it) => ({ item_id: it.id, qty: qtyMap[it.id], discount_cents: 0 })),
 )
+
+// 过滤时保留已选项目：否则店员搜了别的词，自己刚加的数量就从列表里消失，
+// 只能靠底部应收金额猜到选了什么。
+const filteredItems = computed(() => {
+  const kw = itemKeyword.value.trim()
+  if (!kw) return items.value
+  return items.value.filter((it) => qtyMap[it.id] > 0 || (it.name || '').includes(kw))
+})
+
+// 支付方式按钮：把「能不能点」的原因交给禁用状态，不用店员自己试。
+const payActions = computed(() => [
+  { method: 1, label: '+ 现金', disabled: false },
+  { method: 2, label: '+ 微信', disabled: false },
+  { method: 3, label: '+ 支付宝', disabled: false },
+  { method: 4, label: '+ 储值', disabled: storeBalance.value <= 0 },
+  { method: 6, label: '+ 次卡', disabled: !cards.value.length },
+])
 
 const receivable = computed(() =>
   orderItems.value.reduce((sum, li) => {
@@ -265,6 +297,19 @@ function addPayment(method) {
 
 function removePayment(idx) {
   payments.value.splice(idx, 1)
+}
+
+// 补齐差额：优先加到最后一笔非次卡支付上（店员刚加的那笔），没有可用行就补一笔现金。
+// 次卡行的金额由项目小计推算，不能随手改。
+function fillDiff() {
+  const remain = diff.value
+  if (remain <= 0) return
+  const target = [...payments.value].reverse().find((p) => p.method !== 6)
+  if (target) {
+    target.amount_yuan = Number((Number(target.amount_yuan || 0) + yuan(remain)).toFixed(2))
+    return
+  }
+  addPayment(1)
 }
 
 function setAmount(idx, v) {
@@ -401,8 +446,25 @@ onMounted(fetchContext)
   padding: 32px 0;
   text-align: center;
 }
-.ml8 {
-  margin-left: 8px;
+/* 项目列表限高：支付区不能被十几个服务项目推到屏幕外 */
+.item-scroll {
+  max-height: 45vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.pay-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 12px 16px;
+}
+.pay-btn {
+  height: 44px;
+  font-size: 14px;
+}
+/* 5 个按钮排 2 列时最后一格跨满，避免右下角留一块空白 */
+.pay-grid .pay-btn:last-child:nth-child(odd) {
+  grid-column: span 2;
 }
 .shortfall {
   color: #ee0a24;

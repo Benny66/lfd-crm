@@ -2,8 +2,14 @@
   <div>
     <el-card class="search-card" shadow="never" data-tour="order-filter">
       <el-form inline>
-        <el-form-item label="手机号后四位">
-          <el-input v-model="query.phone_last_four" maxlength="4" clearable style="width: 120px" @keyup.enter="handleSearch" />
+        <el-form-item label="客户">
+          <el-input
+            v-model="query.keyword"
+            clearable
+            placeholder="姓名 / 手机号 / 账户称呼"
+            style="width: 200px"
+            @keyup.enter="handleSearch"
+          />
         </el-form-item>
         <el-form-item label="状态">
           <el-select v-model="query.status" clearable placeholder="全部" style="width: 120px">
@@ -59,9 +65,13 @@
 
     <el-card shadow="never">
       <el-table :data="list" v-loading="loading" border stripe>
-        <el-table-column prop="order_no" label="订单号" min-width="160" />
-        <el-table-column label="消费成员" min-width="110">
-          <template #default="{ row }">{{ row.member_name || `#${row.member_id}` }}</template>
+        <!-- 18 位单号在默认字号下会折成两行：压字号 + 禁止换行，比单纯加宽列更省横向空间 -->
+        <el-table-column prop="order_no" label="订单号" min-width="160" class-name="col-order-no" show-overflow-tooltip />
+        <el-table-column label="消费成员" min-width="140">
+          <template #default="{ row }">
+            <div>{{ row.member_name || '-' }}</div>
+            <div v-if="row.account_title" class="sub-text">{{ row.account_title }}</div>
+          </template>
         </el-table-column>
         <el-table-column label="发型师" min-width="100">
           <template #default="{ row }">{{ row.stylist_name || '-' }}</template>
@@ -144,7 +154,14 @@
           <el-table-column label="金额" width="120">
             <template #default="{ row }">{{ yuan(row.amount_cents) }}</template>
           </el-table-column>
-          <el-table-column prop="card_id" label="次卡ID" width="90" />
+          <el-table-column label="次卡" min-width="200">
+            <template #default="{ row }">
+              <template v-if="row.card_id">
+                {{ cardLabel(row.card_id) }}
+              </template>
+              <span v-else class="muted">-</span>
+            </template>
+          </el-table-column>
           <el-table-column prop="card_times" label="扣次数" width="90" />
         </el-table>
 
@@ -304,7 +321,7 @@ const stylists = ref([])
 const query = reactive({
   page: 1,
   page_size: 10,
-  phone_last_four: '',
+  keyword: '',
   status: null,
   pay_method: null,
   stylist_id: null,
@@ -313,6 +330,13 @@ const query = reactive({
   start: '',
   end: '',
 })
+
+// 次卡展示：「卡号 · 项目名」，后端 detail.card_briefs 已按 card_id 带出
+function cardLabel(cardId) {
+  const brief = detail.value?.card_briefs?.[cardId]
+  if (!brief) return `次卡 #${cardId}`
+  return `${brief.card_no} · ${brief.item_name}`
+}
 
 const detailVisible = ref(false)
 const detailLoading = ref(false)
@@ -330,7 +354,7 @@ function buildParams() {
   return {
     page: query.page,
     page_size: query.page_size,
-    phone_last_four: query.phone_last_four,
+    keyword: query.keyword,
     status: query.status || 0,
     pay_method: query.pay_method || 0,
     stylist_id: query.stylist_id || 0,
@@ -368,7 +392,7 @@ function handleSearch() {
 }
 
 function handleReset() {
-  query.phone_last_four = ''
+  query.keyword = ''
   query.status = null
   query.pay_method = null
   query.stylist_id = null
@@ -531,9 +555,24 @@ onUnmounted(() => window.removeEventListener('resize', syncDrawerSize))
 .search-card {
   margin-bottom: 16px;
 }
+/* 订单号等宽显示：数字位数固定，换行后整列读起来像两条记录 */
+:deep(.col-order-no .cell) {
+  white-space: nowrap;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .pagination {
   margin-top: 16px;
   justify-content: flex-end;
+}
+.muted {
+  color: var(--el-text-color-placeholder);
+}
+/* 第二行账户称呼：比主行小一号、灰一档，不抢成员姓名的视觉重量 */
+.sub-text {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.4;
 }
 h4 {
   margin: 20px 0 8px;

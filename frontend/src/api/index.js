@@ -84,6 +84,8 @@ export const getBarberMemberList = (params) => request.get('/members', { params 
 export const getBarberMember = (id) => request.get(`/members/${id}`)
 export const createBarberMember = (data) => request.post('/members', data)
 export const updateBarberMember = (id, data) => request.put(`/members/${id}`, data)
+// 标记已回访：报表名单的行操作，幂等刷新 last_follow_up_at
+export const markBarberMemberFollowUp = (id) => request.post(`/members/${id}/follow-up`)
 export const saveBarberPreference = (id, data) => request.put(`/members/${id}/preference`, data)
 export const createBarberConsent = (id, data) => request.post(`/members/${id}/consents`, data)
 // 头像只落盘并返回稳定 URL，写库仍走 updateBarberMember；FormData 的 Content-Type

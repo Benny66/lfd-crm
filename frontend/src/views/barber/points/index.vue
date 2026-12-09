@@ -54,15 +54,23 @@
       />
 
       <el-table v-if="verifyResult?.mismatched.length" :data="verifyResult.mismatched" border size="small" class="mb12">
-        <el-table-column prop="account_id" label="账户ID" width="100" />
+        <!-- 对账诊断：这里故意保留 id，定位不一致账户要精确主键 -->
+        <el-table-column prop="account_id" label="账户" width="100" />
         <el-table-column prop="balance" label="账户积分余额" width="140" />
         <el-table-column prop="ledger_sum" label="流水合计" width="140" />
       </el-table>
 
       <el-table :data="list" v-loading="loading" border stripe>
         <el-table-column prop="ledger_no" label="流水号" min-width="160" />
-        <el-table-column prop="account_id" label="账户ID" width="80" />
-        <el-table-column prop="member_id" label="成员ID" width="80" />
+        <el-table-column label="账户" min-width="170">
+          <template #default="{ row }">
+            <div>{{ row.account_title || '-' }}</div>
+            <div v-if="row.account_phone_masked" class="sub-text">{{ row.account_phone_masked }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="成员" width="110">
+          <template #default="{ row }">{{ row.member_name || '-' }}</template>
+        </el-table-column>
         <el-table-column label="变动类型" width="110">
           <template #default="{ row }">{{ pointsChangeLabel(row.change_type) }}</template>
         </el-table-column>
@@ -201,6 +209,12 @@ onMounted(fetchList)
 </script>
 
 <style scoped>
+/* 列表第二行：账户脱敏手机号，字号小一档不抢主行 */
+.sub-text {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.4;
+}
 .search-card {
   margin-bottom: 16px;
 }

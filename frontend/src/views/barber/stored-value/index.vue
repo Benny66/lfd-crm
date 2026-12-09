@@ -44,7 +44,12 @@
 
       <el-table v-if="activeTab === 'recharge'" :data="list" v-loading="loading" border stripe>
         <el-table-column prop="recharge_no" label="充值单号" min-width="160" />
-        <el-table-column prop="account_id" label="账户ID" width="80" />
+        <el-table-column label="账户" min-width="170">
+          <template #default="{ row }">
+            <div>{{ row.account_title || '-' }}</div>
+            <div v-if="row.account_phone_masked" class="sub-text">{{ row.account_phone_masked }}</div>
+          </template>
+        </el-table-column>
         <el-table-column label="本金" width="110">
           <template #default="{ row }">{{ yuan(row.principal_cents) }}</template>
         </el-table-column>
@@ -87,7 +92,12 @@
 
       <el-table v-else :data="list" v-loading="loading" border stripe>
         <el-table-column prop="ledger_no" label="流水号" min-width="160" />
-        <el-table-column prop="account_id" label="账户ID" width="80" />
+        <el-table-column label="账户" min-width="170">
+          <template #default="{ row }">
+            <div>{{ row.account_title || '-' }}</div>
+            <div v-if="row.account_phone_masked" class="sub-text">{{ row.account_phone_masked }}</div>
+          </template>
+        </el-table-column>
         <el-table-column label="变动类型" width="110">
           <template #default="{ row }">{{ balanceChangeLabel(row.change_type) }}</template>
         </el-table-column>
@@ -482,6 +492,12 @@ onMounted(fetchList)
 </script>
 
 <style scoped>
+/* 列表第二行：账户脱敏手机号，字号小一档不抢主行 */
+.sub-text {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.4;
+}
 .search-card {
   margin-bottom: 16px;
 }

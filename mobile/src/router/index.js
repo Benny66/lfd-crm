@@ -37,6 +37,11 @@ const routes = [
     meta: { tabRoot: true },
   },
   {
+    path: '/barber/orders/:id',
+    name: 'BarberOrderDetail',
+    component: () => import('@/views/barber/OrderDetail.vue'),
+  },
+  {
     path: '/barber/members/:id',
     name: 'BarberMemberDetail',
     component: () => import('@/views/barber/MemberDetail.vue'),

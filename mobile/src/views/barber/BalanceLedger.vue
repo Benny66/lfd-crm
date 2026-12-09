@@ -2,29 +2,27 @@
   <div class="page">
     <van-nav-bar title="余额流水" left-text="返回" left-arrow @click-left="router.back()" />
 
-    <van-search
-      v-model="accountId"
-      type="number"
-      placeholder="输入账户ID查询"
-      show-action
-      @search="fetchList"
-    >
-      <template #action>
-        <div @click="fetchList">查询</div>
-      </template>
-    </van-search>
+    <!-- 客户上下文必须显式展示：此前这里是「输入账户ID查询」，等于让店员背数据库主键 -->
+    <van-cell-group v-if="accountId" inset class="customer">
+      <van-cell
+        title="当前客户"
+        :label="accountPhone"
+        :value="accountLabel"
+        is-link
+        @click="goPick"
+      />
+    </van-cell-group>
 
-    <!-- 余额流水必须按账户查：从首页直接进来时没有账户，先引导选客户 -->
-    <van-empty v-if="!accountId" description="请先选择客户">
+    <van-empty v-else description="请先选择客户">
       <van-button round type="primary" @click="goPick">去选择客户</van-button>
     </van-empty>
 
-    <van-loading v-else-if="loading" class="loading" size="24px">加载中</van-loading>
+    <van-loading v-if="accountId && loading" class="loading" size="24px">加载中</van-loading>
 
-    <van-empty v-else-if="!list.length" description="暂无余额流水" />
+    <van-empty v-else-if="accountId && !list.length" description="暂无余额流水" />
 
     <!-- 后端按时间倒序返回，前端不做二次排序 -->
-    <van-cell-group v-else inset>
+    <van-cell-group v-else-if="accountId" inset>
       <van-cell
         v-for="l in list"
         :key="l.id"
@@ -56,18 +54,26 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
-import { getBarberBalanceLedgerList, markBarberLedgerNotified } from '@/api'
+import { getBarberAccount, getBarberBalanceLedgerList, markBarberLedgerNotified } from '@/api'
 import { balanceChangeLabel, fmtTime, yuan } from '@/utils/barber'
 
 const route = useRoute()
 const router = useRouter()
-const accountId = ref(String(route.query.account_id || ''))
+const accountId = ref(Number(route.query.account_id || 0))
+const account = ref(null)
 const list = ref([])
 const loading = ref(false)
 const marking = ref(0)
+
+const accountLabel = computed(() => {
+  const a = account.value
+  if (!a) return '加载中…'
+  return a.title || '未命名账户'
+})
+const accountPhone = computed(() => account.value?.phone_masked || '')
 
 function goPick() {
   router.push({ name: 'BarberMemberSearch', query: { redirect: 'balance-ledger' } })
@@ -89,6 +95,16 @@ async function markNotified(id) {
   }
 }
 
+async function loadAccount() {
+  if (!accountId.value) return
+  try {
+    const res = await getBarberAccount(accountId.value)
+    account.value = res.data
+  } catch {
+    // 账户详情失败不影响流水展示，标题回落为「未命名账户」
+  }
+}
+
 async function fetchList() {
   if (!accountId.value) return
   loading.value = true
@@ -96,7 +112,7 @@ async function fetchList() {
     const res = await getBarberBalanceLedgerList({
       page: 1,
       page_size: 50,
-      account_id: Number(accountId.value),
+      account_id: accountId.value,
     })
     list.value = res.data.list || []
   } finally {
@@ -104,13 +120,19 @@ async function fetchList() {
   }
 }
 
-onMounted(fetchList)
+onMounted(() => {
+  loadAccount()
+  fetchList()
+})
 </script>
 
 <style scoped>
 .page {
   min-height: 100%;
   background: #f7f8fa;
+}
+.customer {
+  margin-top: 8px;
 }
 .loading {
   padding: 32px 0;

@@ -32,6 +32,21 @@
 
       <van-cell-group inset title="金额">
         <van-field v-model="form.principal_yuan" label="本金(元)" type="number" required placeholder="客户实付" />
+        <!-- 门店成交额集中在几个整数档：给快捷按钮省掉每次手输，也少打错一个零 -->
+        <van-cell class="quick-cell">
+          <div class="quick-amount">
+            <van-button
+              v-for="v in QUICK_AMOUNTS"
+              :key="v"
+              size="small"
+              plain
+              type="primary"
+              @click="form.principal_yuan = String(v)"
+            >
+              {{ v }}
+            </van-button>
+          </div>
+        </van-cell>
         <van-field v-model="form.gift_yuan" label="赠送金(元)" type="number" placeholder="可 0" />
         <van-field name="pay_method" label="支付方式">
           <template #input>
@@ -84,6 +99,9 @@ const account = ref(null)
 const members = ref([])
 const subjectType = ref(1)
 
+// 门店最常办的几档充值额
+const QUICK_AMOUNTS = [500, 1000, 2000, 3000]
+
 const form = reactive({
   account_id: Number(route.query.account_id || 0),
   member_id: Number(route.query.member_id || 0),
@@ -108,8 +126,8 @@ function goPick() {
 }
 
 const accountLabel = computed(() => {
-  if (!account.value) return `ID ${form.account_id}`
-  return `${account.value.title || "未命名"} · ${account.value.phone_masked || ''}（ID ${form.account_id}）`
+  if (!account.value) return '加载中…'
+  return `${account.value.title || '未命名'} · ${account.value.phone_masked || ''}`
 })
 
 async function loadAccount() {
@@ -186,5 +204,14 @@ onMounted(async () => {
 }
 .submit-bar {
   padding: 24px 16px;
+}
+.quick-cell {
+  padding-top: 0;
+  padding-bottom: 8px;
+}
+.quick-amount {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 </style>

@@ -141,6 +141,8 @@ func SetupRouter(r *gin.Engine) {
 		memberGroup.PUT("/:id/preference", middleware.PermissionRequired("members:edit"), controllers.SaveBarberPreference)
 		memberGroup.POST("/:id/consents", middleware.PermissionRequired("members:edit"), controllers.CreateBarberConsent)
 		memberGroup.POST("/:id/avatar", middleware.PermissionRequired("members:edit"), controllers.UploadMemberAvatar)
+		// 标记已回访：报表名单的行操作，写成员的回访时间戳
+		memberGroup.POST("/:id/follow-up", middleware.PermissionRequired("members:edit"), controllers.MarkBarberMemberFollowUp)
 	}
 
 	// 业务审计日志：审计数据由权限码控制可见性，不做行级隔离（与基座 logs 同理）。

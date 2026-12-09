@@ -25,6 +25,16 @@
 
         <el-checkbox v-model="compare" size="small" data-tour="report-compare" @change="load()">对比上期</el-checkbox>
 
+        <!-- 名单当待办用：只看还没打过电话的 -->
+        <el-checkbox
+          v-if="hasFollowUpColumn"
+          v-model="onlyUnfollowed"
+          size="small"
+          @change="onOnlyUnfollowedChange"
+        >
+          仅看未联系
+        </el-checkbox>
+
         <span class="range-hint">
           {{ meta.from }} ~ {{ meta.to }}
           <span v-if="meta.compare === 'prev'" class="compare-hint">（对比上期）</span>
@@ -198,6 +208,41 @@
                 :formatter="col.formatter"
                 show-overflow-tooltip
               />
+              <!-- 名单行操作：看得到人就得能动作，否则名单只是「知道谁跑了」 -->
+              <el-table-column
+                v-if="activeTabMeta.rowMemberIds"
+                label="操作"
+                width="220"
+                fixed="right"
+              >
+                <template #default="{ row }">
+                  <el-button
+                    link
+                    type="primary"
+                    :disabled="!primaryMemberId(row)"
+                    @click="goMember(row)"
+                  >
+                    查看客户
+                  </el-button>
+                  <el-button
+                    v-if="canViewPhone && rowAccountId(row)"
+                    link
+                    type="primary"
+                    @click="copyPhone(row)"
+                  >
+                    手机号
+                  </el-button>
+                  <el-button
+                    v-if="canEditMember"
+                    link
+                    type="primary"
+                    :loading="markingId === primaryMemberId(row)"
+                    @click="markFollowUp(row)"
+                  >
+                    标记已回访
+                  </el-button>
+                </template>
+              </el-table-column>
             </el-table>
             <el-pagination
               v-if="current.list.total > current.list.page_size"
@@ -224,17 +269,21 @@
  * 不用 0 冒充，避免把「没数据」读成「为零」。
  */
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { Refresh, QuestionFilled } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import ChartBox from '@/components/ChartBox.vue'
 import {
+  getBarberAccountPhone,
   getBarberCustomerReport,
   getBarberStoreReport,
   getBarberNewCustomerReport,
   getBarberChurnReport,
   getBarberPredictionReport,
+  markBarberMemberFollowUp,
 } from '@/api'
 import { levelLabel, payMethodLabel, sourceChannelLabel } from '@/utils/barber'
+import { useAppStore } from '@/stores/app'
 
 const TABS = [
   { key: 'customers', label: '客户统计' },
@@ -287,7 +336,13 @@ const tableRows = computed(() => {
 const tableTotal = computed(() =>
   activeTab.value === 'store' ? tableRows.value.length : current.value.list.total,
 )
-const activeTabMeta = computed(() => TABLES[activeTab.value])
+const ROW_ACTION_TABS = ['new', 'churn', 'predictions']
+const activeTabMeta = computed(() => {
+  const t = TABLES[activeTab.value] || {}
+  return { ...t, rowMemberIds: ROW_ACTION_TABS.includes(activeTab.value) }
+})
+const hasFollowUpColumn = computed(() => ROW_ACTION_TABS.includes(activeTab.value))
+const onlyUnfollowed = ref(false)
 
 const hourLabels = Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, '0')}:00`)
 const lifecycleLabelMap = {
@@ -299,6 +354,13 @@ const lifecycleLabelMap = {
 
 // ==================== 明细表列定义 ====================
 const money = (_r, _c, v) => `¥${Number(v || 0).toFixed(2)}`
+// 从未联系与「联系过很久了」在视觉上要分开：空值显示「未联系」，
+// 有值则补上「N 天前」——名单的价值在于判断「这通电话该不该今天打」。
+const followUpFormatter = (_r, _c, v) => {
+  if (!v) return '未联系'
+  const d = Math.floor((Date.now() - new Date(String(v).replace(' ', 'T')).getTime()) / 86400000)
+  return d <= 0 ? `${v}（今天）` : `${v}（${d} 天前）`
+}
 
 const TABLES = {
   customers: {
@@ -332,6 +394,7 @@ const TABLES = {
       { prop: 'source_channel', label: '来源渠道', width: 110, formatter: (_r, _c, v) => sourceChannelLabel(v) },
       { prop: 'first_visit', label: '首访日期', width: 110 },
       { prop: 'family_new', label: '家庭成员新增', width: 120, formatter: (_r, _c, v) => (v ? '是' : '否') },
+      { prop: 'last_follow_up_at', label: '上次联系', width: 200, formatter: followUpFormatter },
       { prop: 'risk_flag', label: '提醒', minWidth: 140 },
     ],
   },
@@ -342,6 +405,7 @@ const TABLES = {
       { prop: 'members', label: '成员', minWidth: 160, formatter: (_r, _c, v) => (Array.isArray(v) ? v.join('、') : '') },
       { prop: 'level', label: '状态', width: 100, formatter: (_r, _c, v) => (v === 'lost' ? '已流失' : '沉睡') },
       { prop: 'days_since_last', label: '距上次到店（天）', width: 150, formatter: (_r, _c, v) => Number(v || 0).toFixed(0) },
+      { prop: 'last_follow_up_at', label: '上次联系', width: 200, formatter: followUpFormatter },
     ],
   },
   predictions: {
@@ -357,6 +421,7 @@ const TABLES = {
       { prop: 'sample_count', label: '样本数', width: 80 },
       { prop: 'interval', label: '预测间隔（天）', width: 130 },
       { prop: 'basis', label: '依据', width: 96, formatter: (_r, _c, v) => basisLabel(v) },
+      { prop: 'last_follow_up_at', label: '上次联系', width: 200, formatter: followUpFormatter },
     ],
   },
 }
@@ -381,6 +446,7 @@ function buildParams(page = 1) {
     params.from = customRange.value[0]
     params.to = customRange.value[1]
   }
+  if (onlyUnfollowed.value) params.only_unfollowed = '1'
   return params
 }
 
@@ -416,6 +482,70 @@ function onTabChange() {
     meta.from = current.value.meta.from
     meta.to = current.value.meta.to
     meta.compare = current.value.meta.compare
+  }
+}
+
+function onOnlyUnfollowedChange() {
+  pageState[activeTab.value] = 1
+  load()
+}
+
+// ==================== 名单行操作 ====================
+const router = useRouter()
+const appStore = useAppStore()
+const canViewPhone = computed(() => appStore.hasPermission('members:phone:view'))
+const canEditMember = computed(() => appStore.hasPermission('members:edit'))
+const markingId = ref(0)
+// 流失名单按账户聚合，一行可能多个成员，取第一个作为「查看客户」的落点
+function primaryMemberId(row) {
+  if (row?.member_id) return row.member_id
+  if (Array.isArray(row?.member_ids) && row.member_ids.length) return row.member_ids[0]
+  return 0
+}
+function rowAccountId(row) {
+  return row?.account_id || 0
+}
+function rowMemberIds(row) {
+  if (row?.member_id) return [row.member_id]
+  return Array.isArray(row?.member_ids) ? row.member_ids : []
+}
+
+function goMember(row) {
+  const id = primaryMemberId(row)
+  if (!id) return
+  router.push({ name: 'BarberMemberDetail', params: { id } })
+}
+
+async function copyPhone(row) {
+  const accountId = rowAccountId(row)
+  if (!accountId) return
+  try {
+    const res = await getBarberAccountPhone(accountId)
+    const phone = res?.data?.phone || ''
+    if (!phone) throw new Error('empty')
+    await navigator.clipboard.writeText(phone)
+    ElMessage.success(`已复制 ${phone}`)
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || '手机号获取失败')
+  }
+}
+
+async function markFollowUp(row) {
+  const ids = rowMemberIds(row)
+  if (!ids.length) return
+  markingId.value = ids[0]
+  try {
+    // 账户级流失行的成员逐一打点：回访是成员维度的状态位，不能只记在账户上
+    for (const id of ids) {
+      await markBarberMemberFollowUp(id)
+    }
+    ElMessage.success(ids.length > 1 ? `已为 ${ids.length} 位成员标记回访` : '已标记回访')
+    // 必须带 refresh：报表有 60 秒缓存，直接 load() 会读到打点前的旧名单
+    load(true)
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || '标记失败')
+  } finally {
+    markingId.value = 0
   }
 }
 

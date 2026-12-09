@@ -68,14 +68,17 @@ type AccountBrief struct {
 
 // MemberBrief 成员摘要。
 type MemberBrief struct {
-	ID          uint       `json:"id"`
-	AccountID   uint       `json:"account_id"`
-	Name        string     `json:"name"`
-	Relation    int        `json:"relation"`
-	Avatar      string     `json:"avatar"`
-	PhoneMasked string     `json:"phone_masked"`
-	LastVisitAt *time.Time `json:"last_visit_at"`
-	Status      int        `json:"status"`
+	ID          uint   `json:"id"`
+	AccountID   uint   `json:"account_id"`
+	Name        string `json:"name"`
+	Relation    int    `json:"relation"`
+	Avatar      string `json:"avatar"`
+	PhoneMasked string `json:"phone_masked"`
+	// AccountTitle 账户称呼（为空时回落为该账户首位成员姓名）。
+	// 列表展示用称呼代替 account_id：店员不认识「31」是谁。
+	AccountTitle string     `json:"account_title"`
+	LastVisitAt  *time.Time `json:"last_visit_at"`
+	Status       int        `json:"status"`
 }
 
 // MemberListFilter 成员列表筛选条件。
@@ -392,6 +395,25 @@ func accountDisplayTitle(a models.BarberAccount, names []string) string {
 	return utils.MaskPhone(a.Phone)
 }
 
+// MarkMemberFollowUp 标记成员已回访：把 last_follow_up_at 置为当前时间并返回新值。
+//
+// 幂等：连续调用只更新时间戳，不产生任何关联记录（回访是状态位，不是流水）。
+func MarkMemberFollowUp(memberID uint) (*time.Time, error) {
+	var member models.BarberMember
+	if err := database.DB.Select("id").First(&member, memberID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrMemberNotFound
+		}
+		return nil, err
+	}
+	now := time.Now()
+	if err := database.DB.Model(&models.BarberMember{}).Where("id = ?", memberID).
+		Update("last_follow_up_at", now).Error; err != nil {
+		return nil, err
+	}
+	return &now, nil
+}
+
 // GetMemberList 成员列表检索与筛选（分页）。
 //
 // 手机号一律脱敏返回；按手机号后四位检索时在 SQL 侧用 LIKE 匹配后四位。
@@ -425,10 +447,11 @@ func GetMemberList(page, pageSize int, filter MemberListFilter) ([]MemberBrief, 
 
 	var rows []struct {
 		models.BarberMember
-		Phone string
+		Phone        string
+		AccountTitle string
 	}
 	if err := query.
-		Select("barber_members.*, barber_accounts.phone AS phone").
+		Select("barber_members.*, barber_accounts.phone AS phone, barber_accounts.title AS account_title").
 		Order("barber_members.id DESC").
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
@@ -436,20 +459,98 @@ func GetMemberList(page, pageSize int, filter MemberListFilter) ([]MemberBrief, 
 		return nil, 0, err
 	}
 
+	// 称呼为空的账户用「首位成员姓名」兜底：一次批量查，避免逐行回查账户
+	emptyTitleIDs := make([]uint, 0, len(rows))
+	for _, r := range rows {
+		if strings.TrimSpace(r.AccountTitle) == "" {
+			emptyTitleIDs = append(emptyTitleIDs, r.AccountID)
+		}
+	}
+	fallbackTitles := firstMemberNames(emptyTitleIDs)
+
 	list := make([]MemberBrief, 0, len(rows))
 	for _, r := range rows {
+		title := strings.TrimSpace(r.AccountTitle)
+		if title == "" {
+			title = fallbackTitles[r.AccountID]
+		}
+		if title == "" {
+			title = utils.MaskPhone(r.Phone)
+		}
 		list = append(list, MemberBrief{
-			ID:          r.ID,
-			AccountID:   r.AccountID,
-			Name:        r.Name,
-			Relation:    r.Relation,
-			Avatar:      r.Avatar,
-			PhoneMasked: utils.MaskPhone(r.Phone),
-			LastVisitAt: r.LastVisitAt,
-			Status:      r.Status,
+			ID:           r.ID,
+			AccountID:    r.AccountID,
+			Name:         r.Name,
+			Relation:     r.Relation,
+			Avatar:       r.Avatar,
+			PhoneMasked:  utils.MaskPhone(r.Phone),
+			AccountTitle: title,
+			LastVisitAt:  r.LastVisitAt,
+			Status:       r.Status,
 		})
 	}
 	return list, total, nil
+}
+
+// 账户展示信息（列表加「账户」列用）。
+type accountCard struct {
+	Title       string
+	PhoneMasked string
+}
+
+// accountCards 批量取账户称呼与脱敏手机号，称呼回落规则与账户列表一致。
+// 列表类接口用它把 account_id 翻译成人话：店员不认识「31」，但认识「唐家（新客）」。
+func accountCards(accountIDs []uint) map[uint]accountCard {
+	out := make(map[uint]accountCard, len(accountIDs))
+	ids := make([]uint, 0, len(accountIDs))
+	seen := make(map[uint]bool, len(accountIDs))
+	for _, id := range accountIDs {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return out
+	}
+
+	var accounts []models.BarberAccount
+	database.DB.Where("id IN ?", ids).Find(&accounts)
+	fallback := firstMemberNames(ids)
+
+	for _, a := range accounts {
+		names := make([]string, 0, 1)
+		if n := fallback[a.ID]; n != "" {
+			names = append(names, n)
+		}
+		out[a.ID] = accountCard{
+			Title:       accountDisplayTitle(a, names),
+			PhoneMasked: utils.MaskPhone(a.Phone),
+		}
+	}
+	return out
+}
+
+// firstMemberNames 取每个账户下 id 最小的成员姓名，作为账户称呼的兜底。
+// 只查一次，AccountID 列表可能含重复，交给 GROUP BY 去重。
+func firstMemberNames(accountIDs []uint) map[uint]string {
+	out := make(map[uint]string, len(accountIDs))
+	if len(accountIDs) == 0 {
+		return out
+	}
+	var rows []struct {
+		AccountID uint
+		Name      string
+	}
+	database.DB.Model(&models.BarberMember{}).
+		Select("account_id, name").
+		Where("id IN (?)", database.DB.Model(&models.BarberMember{}).
+			Select("MIN(id)").Where("account_id IN ?", accountIDs).Group("account_id")).
+		Scan(&rows)
+	for _, r := range rows {
+		out[r.AccountID] = r.Name
+	}
+	return out
 }
 
 // PreferenceView 成员偏好的对外视图。

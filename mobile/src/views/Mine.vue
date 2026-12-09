@@ -3,7 +3,8 @@
     <van-nav-bar title="我的" left-arrow @click-left="$router.back()" />
 
     <div class="profile">
-      <van-image round width="70" height="70" src="https://img.yzcdn.cn/vant/cat.jpeg" />
+      <!-- 头像不再用 Vant 官方 demo 的猫图：没有头像就用姓名首字，至少是「这个店的人」 -->
+      <div class="avatar">{{ avatarText }}</div>
       <div class="profile-info">
         <div class="name">{{ userInfo?.real_name || userInfo?.username || '未登录' }}</div>
         <div class="desc">{{ userInfo?.email || '' }}</div>
@@ -18,7 +19,13 @@
       <van-button round block type="danger" @click="handleLogout">退出登录</van-button>
     </div>
 
-    <van-dialog v-model:show="passwordDialog" title="修改密码" show-cancel-button @confirm="handleChangePassword">
+    <van-dialog
+      v-model:show="passwordDialog"
+      title="修改密码"
+      show-cancel-button
+      :before-close="beforePasswordClose"
+      @confirm="handleChangePassword"
+    >
       <div class="dialog-body">
         <van-field v-model="passwordForm.old_password" type="password" label="原密码" placeholder="请输入原密码" />
         <van-field v-model="passwordForm.new_password" type="password" label="新密码" placeholder="请输入新密码" />
@@ -28,9 +35,9 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { showToast } from 'vant'
+import { showConfirmDialog, showToast } from 'vant'
 import { useAppStore } from '@/stores/app'
 import { changePassword } from '@/api'
 
@@ -38,10 +45,27 @@ const router = useRouter()
 const appStore = useAppStore()
 const userInfo = computed(() => appStore.userInfo)
 
+// 姓名首字做头像；没有姓名时用问号，不显示别人的照片
+const avatarText = computed(() =>
+  (userInfo.value?.real_name || userInfo.value?.username || '?').slice(0, 1),
+)
+
 const passwordDialog = ref(false)
 const passwordForm = reactive({ old_password: '', new_password: '' })
 
+// 校验不过就不关弹窗：此前只弹一个 toast，弹窗照样关闭、输入内容全丢
+function beforePasswordClose(action) {
+  if (action !== 'confirm') return true
+  if (!passwordForm.old_password || !passwordForm.new_password) {
+    showToast('请填写完整信息')
+    return false
+  }
+  return true
+}
+
 async function handleChangePassword() {
+  // before-close 只拦「关不关」，拦不住 confirm 事件本身，所以这里必须再校验一次，
+  // 否则空表单会把空密码发给后端，用户看到的是后端的参数校验报错。
   if (!passwordForm.old_password || !passwordForm.new_password) {
     showToast('请填写完整信息')
     return
@@ -57,7 +81,16 @@ async function handleChangePassword() {
   }
 }
 
-function handleLogout() {
+// 退出是不可逆动作（尤其店员在别人手机上登录），必须二次确认
+async function handleLogout() {
+  try {
+    await showConfirmDialog({
+      title: '退出登录',
+      message: '退出后需要重新输入账号密码，确定退出吗？',
+    })
+  } catch {
+    return
+  }
   appStore.logout()
   router.push('/login')
 }
@@ -75,6 +108,18 @@ function handleLogout() {
   padding: 24px 16px;
   background: #fff;
   margin-bottom: 16px;
+}
+.avatar {
+  width: 70px;
+  height: 70px;
+  border-radius: 50%;
+  background: #e8f3ff;
+  color: #1989fa;
+  font-size: 28px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .profile-info {
   margin-left: 16px;

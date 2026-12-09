@@ -81,6 +81,9 @@ type BarberMember struct {
 	TotalSpentCents int64 `gorm:"not null;default:0" json:"total_spent_cents"`
 	// Status 成员状态，取值见 MemberStatus* 常量
 	Status int `gorm:"default:1" json:"status"`
+	// LastFollowUpAt 最近一次回访/联系时间（店内主动联系客户，非客户到店）。
+	// 与 LastVisitAt 分开记：报表「流失预警」要区分「没来」和「没联系过」。
+	LastFollowUpAt *time.Time `json:"last_follow_up_at"`
 	// Remark 自由备注（≤500 字）
 	Remark string `gorm:"size:500" json:"remark"`
 }

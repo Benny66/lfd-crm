@@ -114,8 +114,12 @@
         </van-tab>
       </van-tabs>
 
+      <!-- 充值必须在客户档案里就能发起：此前只能返回首页→储值充值→重新选一次客户 -->
       <div class="action-bar">
-        <van-button block type="primary" @click="goCheckout">开单结算</van-button>
+        <van-button v-if="canRecharge" class="ab-btn" plain type="primary" @click="goRecharge">
+          充值
+        </van-button>
+        <van-button class="ab-btn" type="primary" @click="goCheckout">开单结算</van-button>
       </div>
     </template>
   </div>
@@ -124,6 +128,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useAppStore } from '@/stores/app'
 import {
   getBarberBalanceLedgerList,
   getBarberMember,
@@ -146,6 +151,8 @@ import {
 
 const route = useRoute()
 const router = useRouter()
+const appStore = useAppStore()
+const canRecharge = computed(() => appStore.hasPermission('recharges:create'))
 
 const loading = ref(false)
 const member = ref(null)
@@ -205,6 +212,14 @@ function goCheckout() {
   }
   if (route.query.from) router.replace(target)
   else router.push(target)
+}
+
+// 充值走账户 + 经办成员：带上 member_id，充值页不必再让店员选一次经办人
+function goRecharge() {
+  router.push({
+    name: 'BarberRecharge',
+    query: { account_id: account.value.id, member_id: member.value.id },
+  })
 }
 
 onMounted(fetchDetail)
@@ -295,7 +310,12 @@ watch(
   left: 0;
   right: 0;
   bottom: 0;
+  display: flex;
+  gap: 10px;
   padding: 12px 16px;
   background: #fff;
+}
+.ab-btn {
+  flex: 1;
 }
 </style>

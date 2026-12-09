@@ -15,6 +15,19 @@
       </button>
     </div>
 
+    <div class="status-bar">
+      <button
+        v-for="f in STATUS_FILTERS"
+        :key="f.value"
+        type="button"
+        class="status-item"
+        :class="{ active: status === f.value }"
+        @click="switchStatus(f.value)"
+      >
+        {{ f.label }}
+      </button>
+    </div>
+
     <div v-if="!loading && !list.length" class="empty">
       {{ range === 1 ? '今天还没有订单' : '最近 7 天还没有订单' }}
     </div>
@@ -26,7 +39,7 @@
       :immediate-check="false"
       @load="loadMore"
     >
-      <div v-for="o in list" :key="o.id" class="card" @click="openMember(o)">
+      <div v-for="o in list" :key="o.id" class="card" @click="openOrder(o)">
         <div class="card-main">
           <div class="card-title">{{ o.member_name || '未命名成员' }}</div>
           <div class="card-sub">
@@ -35,7 +48,9 @@
           <div class="card-no">{{ o.order_no }}</div>
         </div>
         <div class="card-side">
-          <div class="card-amount">¥{{ yuan(o.paid_cents) }}</div>
+          <div class="card-amount">
+            {{ o.status === 1 ? '应收 ' : '' }}¥{{ yuan(o.status === 1 ? o.receivable_cents : o.paid_cents) }}
+          </div>
           <van-tag :type="orderStatusTag(o.status)" plain>{{ orderStatusLabel(o.status) }}</van-tag>
         </div>
       </div>
@@ -54,8 +69,18 @@ const RANGES = [
   { days: 7, label: '近 7 天' },
 ]
 
+// 状态筛选：店员最常问的是「今天的单还有多少没付」，所以待支付排第二
+const STATUS_FILTERS = [
+  { value: 0, label: '全部' },
+  { value: 1, label: '待支付' },
+  { value: 2, label: '已支付' },
+  { value: 3, label: '已退款' },
+  { value: 4, label: '已取消' },
+]
+
 const router = useRouter()
 const range = ref(1)
+const status = ref(0)
 const list = ref([])
 const loading = ref(false)
 const finished = ref(false)
@@ -66,7 +91,13 @@ async function fetchPage() {
   loading.value = true
   try {
     const { start, end } = dateRangeParam(range.value)
-    const res = await getBarberOrderList({ page, page_size: PAGE_SIZE, start, end })
+    const res = await getBarberOrderList({
+      page,
+      page_size: PAGE_SIZE,
+      start,
+      end,
+      status: status.value || 0,
+    })
     const rows = res.data?.list || []
     list.value = page === 1 ? rows : list.value.concat(rows)
     const total = res.data?.total ?? list.value.length
@@ -92,6 +123,13 @@ function reset() {
   loading.value = false
 }
 
+function switchStatus(value) {
+  if (status.value === value) return
+  status.value = value
+  reset()
+  fetchPage()
+}
+
 function switchRange(days) {
   if (range.value === days) return
   range.value = days
@@ -99,9 +137,9 @@ function switchRange(days) {
   fetchPage()
 }
 
-function openMember(order) {
-  if (!order.member_id) return
-  router.push({ name: 'BarberMemberDetail', params: { id: order.member_id } })
+// 点卡片进订单详情：先看单，再决定找人还是退款
+function openOrder(order) {
+  router.push(`/barber/orders/${order.id}`)
 }
 
 onMounted(() => {
@@ -136,6 +174,30 @@ onMounted(() => {
 .range-item.active {
   background: var(--van-primary-color, #1989fa);
   color: #fff;
+}
+
+.status-bar {
+  display: flex;
+  gap: 8px;
+  padding: 0 16px 12px;
+  overflow-x: auto;
+}
+
+.status-item {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 15px;
+  background: #fff;
+  color: #646566;
+  font-size: 13px;
+}
+
+.status-item.active {
+  background: #e8f3ff;
+  color: var(--van-primary-color, #1989fa);
+  font-weight: 500;
 }
 
 .card {

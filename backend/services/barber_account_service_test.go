@@ -863,3 +863,85 @@ func Test_UpdateMember_ClearsAvatarWithEmptyString(t *testing.T) {
 		t.Fatalf("空串应清空头像，实际 %q", updated.Avatar)
 	}
 }
+
+// Test_GetMemberList_AccountTitle 成员列表必须返回账户称呼：有 title 用 title，
+// title 为空回落该账户首位成员姓名，绝不把 account_id 甩给前端。
+func Test_GetMemberList_AccountTitle(t *testing.T) {
+	setupBarberTestDB(t)
+	acc, mem := mustCreateAccount(t, "13900003001", "唐糖")
+	if _, _, err := CreateMember(CreateMemberInput{
+		AccountID: acc.ID, Name: "唐妈", Relation: models.MemberRelationParent, OperatorID: 1,
+	}); err != nil {
+		t.Fatalf("加成员失败: %v", err)
+	}
+
+	// 1) title 为空 → 回落首位成员姓名
+	list, _, err := GetMemberList(1, 10, MemberListFilter{AccountID: acc.ID})
+	if err != nil {
+		t.Fatalf("查成员列表失败: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("应有 2 个成员，实际 %d", len(list))
+	}
+	for _, m := range list {
+		if m.AccountTitle != "唐糖" {
+			t.Fatalf("称呼应回落首位成员「唐糖」，成员 %s 实际 %q", m.Name, m.AccountTitle)
+		}
+	}
+
+	// 2) 有 title → 用 title
+	database.DB.Model(&models.BarberAccount{}).Where("id = ?", acc.ID).Update("title", "唐家（新客）")
+	list, _, err = GetMemberList(1, 10, MemberListFilter{AccountID: acc.ID})
+	if err != nil {
+		t.Fatalf("查成员列表失败: %v", err)
+	}
+	if list[0].AccountTitle != "唐家（新客）" {
+		t.Fatalf("应返回账户 title，实际 %q", list[0].AccountTitle)
+	}
+
+	// 3) 手机号始终脱敏
+	if list[0].PhoneMasked == "13900003001" {
+		t.Fatalf("列表不应返回完整手机号，实际 %q", list[0].PhoneMasked)
+	}
+	_ = mem
+}
+
+// Test_MarkMemberFollowUp 标记已回访：写入时间戳、幂等、不新增成员。
+func Test_MarkMemberFollowUp(t *testing.T) {
+	setupBarberTestDB(t)
+	_, mem := mustCreateAccount(t, "13900005001", "回访客户")
+
+	first, err := MarkMemberFollowUp(mem.ID)
+	if err != nil {
+		t.Fatalf("首次标记失败: %v", err)
+	}
+	if first == nil {
+		t.Fatal("应返回回访时间")
+	}
+
+	var stored models.BarberMember
+	database.DB.First(&stored, mem.ID)
+	if stored.LastFollowUpAt == nil {
+		t.Fatal("last_follow_up_at 应被写入")
+	}
+
+	// 幂等：连续调用只刷新时间戳，成员表行数不变
+	second, err := MarkMemberFollowUp(mem.ID)
+	if err != nil {
+		t.Fatalf("再次标记失败: %v", err)
+	}
+	if second.Before(*first) {
+		t.Fatalf("第二次时间不应早于第一次，first=%v second=%v", first, second)
+	}
+	if n := consumeRowCount(&models.BarberMember{}); n != 1 {
+		t.Fatalf("回访 MUST NOT 新增成员，实际 %d 条", n)
+	}
+}
+
+// Test_MarkMemberFollowUp_NotFound 成员不存在返回 ErrMemberNotFound。
+func Test_MarkMemberFollowUp_NotFound(t *testing.T) {
+	setupBarberTestDB(t)
+	if _, err := MarkMemberFollowUp(9999); err != ErrMemberNotFound {
+		t.Fatalf("应返回 ErrMemberNotFound，实际 %v", err)
+	}
+}

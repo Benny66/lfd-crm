@@ -28,7 +28,12 @@
 
       <el-table :data="list" v-loading="loading" border stripe data-tour="card-table">
         <el-table-column prop="card_no" label="次卡号" min-width="160" />
-        <el-table-column prop="account_id" label="账户ID" width="80" />
+        <el-table-column label="账户" min-width="170">
+          <template #default="{ row }">
+            <div>{{ row.account_title || '-' }}</div>
+            <div v-if="row.account_phone_masked" class="sub-text">{{ row.account_phone_masked }}</div>
+          </template>
+        </el-table-column>
         <el-table-column prop="item_name" label="绑定项目" min-width="140" />
         <el-table-column prop="total_times" label="总次数" width="90" />
         <el-table-column prop="remaining_times" label="剩余次数" width="100" />
@@ -172,6 +177,12 @@ onMounted(fetchList)
 </script>
 
 <style scoped>
+/* 列表第二行：账户脱敏手机号，字号小一档不抢主行 */
+.sub-text {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.4;
+}
 .search-card {
   margin-bottom: 16px;
 }

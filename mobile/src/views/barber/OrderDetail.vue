@@ -65,7 +65,7 @@
       <div class="action-bar">
         <van-button block plain type="primary" @click="openMember">查看客户</van-button>
         <van-button
-          v-if="canRefund && canRefundThisOrder"
+          v-if="canRefund && canRefundThisOrder && !appStore.demoMode"
           block
           type="danger"
           plain

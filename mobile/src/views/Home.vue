@@ -1,5 +1,9 @@
 <template>
   <div class="home-page">
+    <!-- 演示环境横幅（demo-environment spec）：首页是落地页，必须先让人知道数据是演示数据 -->
+    <div v-if="appStore.demoMode" class="demo-banner">
+      {{ appStore.demoNotice || '演示环境 · 数据仅用于功能演示' }}
+    </div>
     <header class="hero">
       <div class="hero-top">
         <div class="hero-text">
@@ -216,6 +220,13 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.demo-banner {
+  padding: 6px 16px;
+  font-size: 12px;
+  color: #8a5a00;
+  background-color: #fdf6e3;
+  border-bottom: 1px solid #f3e1b0;
+}
 .home-page {
   min-height: 100%;
   padding-bottom: calc(72px + env(safe-area-inset-bottom));

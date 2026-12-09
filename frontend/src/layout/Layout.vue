@@ -63,6 +63,10 @@
     </el-aside>
 
     <el-container>
+      <!-- 演示环境横幅（demo-environment spec）：数据随时可能重置，必须让人一眼看到 -->
+      <div v-if="appStore.demoMode" class="demo-banner">
+        {{ appStore.demoNotice || '演示环境 · 数据仅用于功能演示' }}
+      </div>
       <!-- 顶栏 -->
       <el-header class="header">
         <div class="header-left">
@@ -83,7 +87,9 @@
             </span>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="password">修改密码</el-dropdown-item>
+                <el-dropdown-item command="password" :disabled="demoAdminLocked">
+                  {{ demoAdminLocked ? '修改密码（演示环境已锁定）' : '修改密码' }}
+                </el-dropdown-item>
                 <el-dropdown-item divided command="logout">退出登录</el-dropdown-item>
               </el-dropdown-menu>
             </template>
@@ -175,6 +181,8 @@ const menus = computed(() => {
 })
 
 const passwordDialog = ref(false)
+// 演示环境下内置超管的改密入口置灰：后端也会拦，但让用户点了才知道是坏体验
+const demoAdminLocked = computed(() => appStore.demoMode && appStore.isAdmin)
 const passwordForm = ref({
   old_password: '',
   new_password: '',
@@ -313,6 +321,17 @@ onMounted(() => {
    故滚动条出现/消失不会引起侧边栏外框宽度抖动。 */
 .menu-empty {
   padding: 24px 0;
+}
+/* 演示环境横幅：细条、warning 色，不挤压内容区高度 */
+.demo-banner {
+  flex: 0 0 auto;
+  height: 28px;
+  line-height: 28px;
+  padding: 0 16px;
+  font-size: 12px;
+  color: #8a5a00;
+  background-color: #fdf6e3;
+  border-bottom: 1px solid #f3e1b0;
 }
 .header {
   background-color: #fff;

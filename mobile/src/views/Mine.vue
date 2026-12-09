@@ -12,7 +12,16 @@
     </div>
 
     <van-cell-group inset title="账号">
-      <van-cell title="修改密码" icon="lock" is-link @click="passwordDialog = true" />
+      <van-cell
+        title="修改密码"
+        icon="lock"
+        is-link
+        :value="demoAdminLocked ? '演示环境已锁定' : ''"
+        @click="onPasswordCell"
+      />
+      <div v-if="appStore.demoMode" class="demo-tip">
+        {{ appStore.demoNotice || '演示环境 · 数据仅用于功能演示' }}
+      </div>
     </van-cell-group>
 
     <div class="logout-btn">
@@ -44,6 +53,8 @@ import { changePassword } from '@/api'
 const router = useRouter()
 const appStore = useAppStore()
 const userInfo = computed(() => appStore.userInfo)
+// 演示环境下内置超管不可改密（后端 services.assertUserMutable 同规则拦下）
+const demoAdminLocked = computed(() => appStore.demoMode && appStore.isAdmin)
 
 // 姓名首字做头像；没有姓名时用问号，不显示别人的照片
 const avatarText = computed(() =>
@@ -54,6 +65,15 @@ const passwordDialog = ref(false)
 const passwordForm = reactive({ old_password: '', new_password: '' })
 
 // 校验不过就不关弹窗：此前只弹一个 toast，弹窗照样关闭、输入内容全丢
+// 演示环境点了不给开弹窗，直接说明原因，避免填完才被后端拒绝
+function onPasswordCell() {
+  if (demoAdminLocked.value) {
+    showToast('演示环境已锁定内置管理员账号')
+    return
+  }
+  passwordDialog.value = true
+}
+
 function beforePasswordClose(action) {
   if (action !== 'confirm') return true
   if (!passwordForm.old_password || !passwordForm.new_password) {
@@ -97,6 +117,12 @@ async function handleLogout() {
 </script>
 
 <style scoped>
+.demo-tip {
+  padding: 6px 16px;
+  font-size: 12px;
+  color: #8a5a00;
+  background-color: #fdf6e3;
+}
 .mine-page {
   min-height: 100%;
   /* 底部导航是 fixed 的，tab 根页需要给它留出高度 + iOS 安全区 */

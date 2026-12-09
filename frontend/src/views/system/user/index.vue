@@ -15,7 +15,8 @@
 
     <el-card shadow="never">
       <div class="toolbar">
-        <el-button v-permission="'users:create'" type="primary" @click="openCreate">新增用户</el-button>
+        <el-button v-permission="'users:create'" type="primary" :disabled="demoLocked" :title="demoLocked ? demoLockReason : ''" @click="openCreate">新增用户</el-button>
+        <span v-if="demoLocked" class="demo-lock-tip">{{ demoLockReason }}</span>
       </div>
 
       <el-table :data="list" v-loading="loading" border stripe>
@@ -43,12 +44,12 @@
         </el-table-column>
         <el-table-column label="操作" width="280" fixed="right">
           <template #default="{ row }">
-            <el-button v-permission="'users:edit'" size="small" @click="openEdit(row)">编辑</el-button>
-            <el-button v-permission="'users:edit'" size="small" type="warning" @click="handleResetPassword(row)">重置密码</el-button>
-            <el-button v-permission="'users:edit'" size="small" :type="row.status === 1 ? 'danger' : 'success'" @click="handleToggleStatus(row)">
+            <el-button v-permission="'users:edit'" size="small" :disabled="demoLocked" :title="demoLocked ? demoLockReason : ''" @click="openEdit(row)">编辑</el-button>
+            <el-button v-permission="'users:edit'" size="small" type="warning" :disabled="demoLocked" :title="demoLocked ? demoLockReason : ''" @click="handleResetPassword(row)">重置密码</el-button>
+            <el-button v-permission="'users:edit'" size="small" :type="row.status === 1 ? 'danger' : 'success'" :disabled="demoLocked" :title="demoLocked ? demoLockReason : ''" @click="handleToggleStatus(row)">
               {{ row.status === 1 ? '禁用' : '启用' }}
             </el-button>
-            <el-button v-permission="'users:delete'" size="small" type="danger" @click="handleDelete(row)">删除</el-button>
+            <el-button v-permission="'users:delete'" size="small" type="danger" :disabled="demoLocked" :title="demoLocked ? demoLockReason : ''" @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -115,12 +116,19 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useAppStore } from '@/stores/app'
 import {
   getUserList, createUser, updateUser, deleteUser, resetPassword, toggleUserStatus,
   getAllRoles, getDepartmentTree,
 } from '@/api'
+
+const appStore = useAppStore()
+// 演示环境下账号与权限体系整体只读（后端 middleware.DemoGuard 同规则拦下），
+// 前端提前置灰，避免点了才报 400
+const demoLocked = computed(() => appStore.demoMode)
+const demoLockReason = '演示环境不开放账号与权限的改动'
 
 const list = ref([])
 const total = ref(0)
@@ -270,6 +278,13 @@ onMounted(async () => {
 }
 .toolbar {
   margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.demo-lock-tip {
+  font-size: 12px;
+  color: #b88230;
 }
 .pagination {
   margin-top: 16px;

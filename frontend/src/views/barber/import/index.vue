@@ -11,7 +11,7 @@
           :http-request="handleUpload"
           accept=".csv,.xlsx,.xls"
         >
-          <el-button type="primary" :loading="uploading">上传文件并预览</el-button>
+          <el-button type="primary" :loading="uploading" :disabled="appStore.demoMode" :title="appStore.demoMode ? '演示环境不开放存量导入' : ''">上传文件并预览</el-button>
         </el-upload>
       </div>
       <div class="hint">
@@ -67,6 +67,8 @@
           v-if="appStore.hasPermission('import_batches:confirm')"
           type="primary"
           :loading="submitting"
+          :disabled="appStore.demoMode"
+          :title="appStore.demoMode ? '演示环境不开放导入确认，可先预览校验结果' : ''"
           @click="handleConfirm"
         >
           确认导入
@@ -96,6 +98,8 @@
               v-if="row.status === 2 && appStore.hasPermission('import_batches:rollback')"
               link
               type="danger"
+              :disabled="appStore.demoMode"
+              :title="appStore.demoMode ? '演示环境不开放导入回滚' : ''"
               @click="handleRollback(row)"
             >
               回滚

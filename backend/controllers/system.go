@@ -31,6 +31,14 @@ func GetSystemInfo(c *gin.Context) {
 		logoMark = logo
 	}
 
+	// 演示环境标识：前端据此展示演示横幅并置灰受限入口。
+	// 该接口是公开的（登录页也要提示），只能下发开关本身，不能带任何凭证信息。
+	demoMode := config.GlobalConfig.Demo.Enabled
+	demoNotice := ""
+	if demoMode {
+		demoNotice = "演示环境 · 数据仅用于功能演示，可能随时重置"
+	}
+
 	utils.Success(c, gin.H{
 		"name":            name,
 		"subtitle":        app.Subtitle,
@@ -40,6 +48,8 @@ func GetSystemInfo(c *gin.Context) {
 		"footer":          app.Footer,
 		"login_bg":        staticURL(app.LoginBg),
 		"login_bg_mobile": staticURL(app.LoginBgMobile),
+		"demo_mode":       demoMode,
+		"demo_notice":     demoNotice,
 	})
 }
 

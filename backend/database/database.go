@@ -166,6 +166,8 @@ func Init() {
 	initBaseData()
 	// 系统默认服务项目：按 name 幂等写入，已存在的整行跳过（不覆盖店长改动）
 	seedDefaultServiceItems()
+	// 演示环境自愈：把内置 admin 刷回可登录状态（放在最后，覆盖前面所有种子数据）
+	ensureDemoAdmin()
 }
 
 // initBaseData 初始化基础数据（管理员账号、默认角色、权限、字典）

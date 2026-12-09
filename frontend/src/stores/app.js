@@ -48,6 +48,10 @@ export const useAppStore = defineStore('app', {
     footer: localStorage.getItem('footer') || '',
     loginBg: localStorage.getItem('loginBg') || '',
     loginBgMobile: localStorage.getItem('loginBgMobile') || '',
+    // 演示环境标识（demo-environment spec）：由 /api/system/info 下发。
+    // 缓存到 localStorage 只为首屏横幅不闪；fetchSystemInfo 每次启动都会刷新真值。
+    demoMode: localStorage.getItem('demoMode') === '1',
+    demoNotice: localStorage.getItem('demoNotice') || '',
     // logo 加载失败标记（如 config 配了但 backend/static 下文件不存在）。
     // 刻意不持久化：补上文件后刷新即可恢复，无需清缓存。
     logoFailed: false,
@@ -96,6 +100,15 @@ export const useAppStore = defineStore('app', {
     setLoginBgMobile(loginBgMobile) {
       this.loginBgMobile = loginBgMobile
       localStorage.setItem('loginBgMobile', loginBgMobile)
+    },
+    // 演示环境开关：写 localStorage 是为了刷新时横幅不闪，真值仍以接口为准
+    setDemoMode(demoMode) {
+      this.demoMode = !!demoMode
+      localStorage.setItem('demoMode', demoMode ? '1' : '0')
+    },
+    setDemoNotice(demoNotice) {
+      this.demoNotice = demoNotice || ''
+      localStorage.setItem('demoNotice', this.demoNotice)
     },
     // 任一展示点加载失败即标记，其余展示点随之回退到文字，不再产生破图
     markLogoFailed() {
@@ -146,7 +159,7 @@ export const useAppStore = defineStore('app', {
       try {
         const res = await getSystemInfo()
         if (res.code === 200 && res.data) {
-          const { name, subtitle, logo, logo_mark, favicon, footer, login_bg, login_bg_mobile } = res.data
+          const { name, subtitle, logo, logo_mark, favicon, footer, login_bg, login_bg_mobile, demo_mode, demo_notice } = res.data
           this.setSystemName(name || 'LFD CRM')
           this.setSubtitle(subtitle || '')
           this.setLogo(logo || '')
@@ -154,6 +167,8 @@ export const useAppStore = defineStore('app', {
           this.setFooter(footer || '')
           this.setLoginBg(login_bg || '')
           this.setLoginBgMobile(login_bg_mobile || '')
+          this.setDemoMode(!!demo_mode)
+          this.setDemoNotice(demo_notice || '')
           // 品牌色派生必须在拿到 logo 之后：无 logo / 提取失败都回退默认蓝色
           this.applyBrandTheme(logo || '')
           // 运行时动态设置浏览器标签图标（favicon 跟随 config，而非编译期写死）

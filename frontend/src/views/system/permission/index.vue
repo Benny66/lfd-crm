@@ -14,7 +14,7 @@
 
     <el-card shadow="never">
       <div class="toolbar">
-        <el-button v-permission="'permissions:create'" type="primary" @click="openCreate">新增权限</el-button>
+        <el-button v-permission="'permissions:create'" type="primary" :disabled="demoLocked" :title="demoLocked ? '演示环境不开放账号与权限的改动' : ''" @click="openCreate">新增权限</el-button>
       </div>
 
       <el-table
@@ -62,8 +62,8 @@
               </span>
             </el-tooltip>
             <template v-else>
-              <el-button v-permission="'permissions:edit'" size="small" @click="openEdit(row)">编辑</el-button>
-              <el-button v-permission="'permissions:delete'" size="small" type="danger" @click="handleDelete(row)">删除</el-button>
+              <el-button v-permission="'permissions:edit'" size="small" :disabled="demoLocked" :title="demoLocked ? '演示环境不开放账号与权限的改动' : ''" @click="openEdit(row)">编辑</el-button>
+              <el-button v-permission="'permissions:delete'" size="small" type="danger" :disabled="demoLocked" :title="demoLocked ? '演示环境不开放账号与权限的改动' : ''" @click="handleDelete(row)">删除</el-button>
             </template>
           </template>
         </el-table-column>
@@ -104,8 +104,13 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useAppStore } from '@/stores/app'
 import { getAllPermissions, createPermission, updatePermission, deletePermission } from '@/api'
 import { buildPermissionTree } from '@/utils/permissionTree'
+
+const appStore = useAppStore()
+// 演示环境：账号与权限体系只读，与后端 DemoGuard 同规则
+const demoLocked = computed(() => appStore.demoMode)
 
 const list = ref([])
 const loading = ref(false)

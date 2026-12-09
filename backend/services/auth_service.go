@@ -93,6 +93,11 @@ func ChangePassword(userID uint, oldPassword, newPassword string) error {
 		return errors.New("用户不存在")
 	}
 
+	// 演示环境：内置超管不可改密（改完就没人进得去，重启靠 demo.admin_password 自愈）
+	if err := assertUserMutable(user); err != nil {
+		return err
+	}
+
 	if !utils.CheckPassword(oldPassword, user.Password) {
 		return errors.New("原密码错误")
 	}

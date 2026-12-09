@@ -58,7 +58,7 @@
         <el-form-item>
           <el-button type="primary" @click="handleSearch">查询</el-button>
           <el-button @click="handleReset">重置</el-button>
-          <el-button v-if="appStore.hasPermission('orders:export')" data-tour="order-export" @click="handleExport">导出</el-button>
+          <el-button v-if="appStore.hasPermission('orders:export')" data-tour="order-export" :disabled="appStore.demoMode" :title="appStore.demoMode ? '演示环境不开放全量导出' : ''" @click="handleExport">导出</el-button>
         </el-form-item>
       </el-form>
     </el-card>
@@ -208,13 +208,13 @@
         <div v-if="detail.order.status === 2 && appStore.hasPermission('orders:refund')" class="refund-bar">
           <el-button
             type="warning"
-            :disabled="hasCardPayment"
-            :title="hasCardPayment ? '含次卡支付的订单不支持部分退款，请整单退款' : ''"
+            :disabled="hasCardPayment || appStore.demoMode"
+            :title="appStore.demoMode ? '演示环境不开放退款操作' : (hasCardPayment ? '含次卡支付的订单不支持部分退款，请整单退款' : '')"
             @click="openPartialRefund"
           >
             部分退款
           </el-button>
-          <el-button type="danger" @click="handleRefund">整单退款</el-button>
+          <el-button type="danger" :disabled="appStore.demoMode" :title="appStore.demoMode ? '演示环境不开放退款操作' : ''" @click="handleRefund">整单退款</el-button>
         </div>
       </div>
     </el-drawer>

@@ -37,7 +37,7 @@
         <el-button v-if="appStore.hasPermission('recharges:adjust')" type="warning" data-tour="recharge-adjust" @click="openAdjust">
           手工调整余额
         </el-button>
-        <el-button v-if="appStore.hasPermission('balance_ledgers:export')" @click="handleExport">
+        <el-button v-if="appStore.hasPermission('balance_ledgers:export')" :disabled="appStore.demoMode" :title="appStore.demoMode ? '演示环境不开放全量导出' : ''" @click="handleExport">
           导出余额
         </el-button>
       </div>
@@ -81,6 +81,8 @@
               v-if="appStore.hasPermission('recharges:refund') && !row.refunded_cents"
               link
               type="danger"
+              :disabled="appStore.demoMode"
+              :title="appStore.demoMode ? '演示环境不开放退款操作' : ''"
               @click="openRefund(row)"
             >
               退款

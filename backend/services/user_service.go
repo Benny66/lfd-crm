@@ -106,6 +106,14 @@ func UpdateUser(id uint, updates map[string]interface{}, roleIDs []uint, deptID 
 		return errors.New("用户不存在")
 	}
 
+	// 演示环境：只拦「改角色」这一条——降权后 admin 还在但进不去后台；
+	// 改昵称、邮箱、部门不影响可登录性，演示时允许。
+	if roleIDs != nil {
+		if err := assertUserMutable(user); err != nil {
+			return err
+		}
+	}
+
 	if deptID != nil {
 		if *deptID > 0 {
 			if err := assertDepartmentAssignable(*deptID); err != nil {
@@ -153,6 +161,10 @@ func DeleteUser(id uint) error {
 	if user.IsAdmin {
 		return errors.New("不能删除超级管理员")
 	}
+	// 演示环境：账号名 admin 但 is_admin 被清掉的情况也要挡住，否则删完就没人进得去
+	if err := assertUserMutable(user); err != nil {
+		return err
+	}
 
 	database.DB.Where("user_id = ?", id).Delete(&models.UserRole{})
 	return database.DB.Delete(&user).Error
@@ -163,6 +175,11 @@ func ResetPassword(id uint, newPassword string) error {
 	var user models.User
 	if err := database.DB.First(&user, id).Error; err != nil {
 		return errors.New("用户不存在")
+	}
+
+	// 演示环境：内置超管密码不可被后台重置（这是演示站失联的头号原因）
+	if err := assertUserMutable(user); err != nil {
+		return err
 	}
 
 	hash, err := utils.HashPassword(newPassword)
@@ -180,6 +197,10 @@ func ToggleUserStatus(id uint, status int) error {
 	}
 	if user.IsAdmin && status == 0 {
 		return errors.New("不能禁用超级管理员")
+	}
+	// 演示环境：is_admin 被清掉但账号名仍是 admin 的也要挡住
+	if err := assertUserMutable(user); err != nil {
+		return err
 	}
 	return database.DB.Model(&user).Update("status", status).Error
 }

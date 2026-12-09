@@ -173,6 +173,9 @@ if [[ -z "$ROLE_USER" ]]; then
   echo "❌ 未能取到内置 user 角色 id（它提供 users:view，缺它 u2 会 403）" >&2
   exit 1
 fi
+# 全表基线：库内已有 admin + 三个默认岗位账号（add-default-staff-roles），
+# 断言增量而非写死总数——每加一个默认账号都要改这里是不必要的维护负担。
+BASE_TOTAL="$(api "$TOKEN" GET "/api/users?page=1&page_size=100" | jq -r '.data.total')"
 RESP="$(api "$TOKEN" POST /api/users "{\"username\":\"smoke_u1\",\"password\":\"123456\",\"real_name\":\"u1\",\"status\":1,\"dept_id\":${DEPT_B}}")"
 expect_code "$RESP" 200 "建用户 u1（部门 B）"
 RESP="$(api "$TOKEN" POST /api/users "{\"username\":\"smoke_u2\",\"password\":\"123456\",\"real_name\":\"u2\",\"status\":1,\"dept_id\":${DEPT_A},\"role_ids\":[${ROLE_USER},${ROLE_R}]}")"
@@ -181,8 +184,9 @@ RESP="$(api "$TOKEN" POST /api/users "{\"username\":\"smoke_u3\",\"password\":\"
 expect_code "$RESP" 200 "建用户 u3（部门 C）"
 
 ALL_TOTAL="$(api "$TOKEN" GET "/api/users?page=1&page_size=100" | jq -r '.data.total')"
-if [[ "$ALL_TOTAL" != "4" ]]; then
-  echo "❌ 全表用户数期望 4（admin+u1+u2+u3），实际 ${ALL_TOTAL}" >&2
+EXPECT_TOTAL=$((BASE_TOTAL + 3))
+if [[ "$ALL_TOTAL" != "$EXPECT_TOTAL" ]]; then
+  echo "❌ 全表用户数期望 ${EXPECT_TOTAL}（基线 ${BASE_TOTAL} + u1/u2/u3），实际 ${ALL_TOTAL}" >&2
   exit 1
 fi
 

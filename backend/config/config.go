@@ -18,6 +18,19 @@ type Config struct {
 	Database DatabaseConfig `yaml:"database"`
 	JWT      JWTConfig      `yaml:"jwt"`
 	Wechat   WechatConfig   `yaml:"wechat"`
+	Demo     DemoConfig     `yaml:"demo"`
+}
+
+// DemoConfig 演示环境开关。
+//
+// 演示站点是「打开就能点」的环境，内置 admin 是唯一入口：一旦密码被改、
+// 账号被禁用或降权，整站就没人进得去，只能重部署。
+// enabled = true 时：写入侧拒绝改动 admin 的关键属性，启动时把 admin 密码刷回
+// admin_password（留空则不做自愈），保证演示环境永远可登录。
+type DemoConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// AdminPassword 每次启动把内置 admin 的密码重置为该值；留空则跳过自愈
+	AdminPassword string `yaml:"admin_password"`
 }
 
 // WechatConfig 微信小程序登录配置（仅 mp-login 使用）
@@ -129,6 +142,9 @@ func init() {
 			AppID:  "",
 			Secret: "",
 		},
+		Demo: DemoConfig{
+			Enabled: false,
+		},
 	}
 
 	// 尝试从 YAML 配置文件加载
@@ -155,6 +171,13 @@ func init() {
 		if i, err := strconv.Atoi(v); err == nil {
 			GlobalConfig.JWT.ExpireSeconds = i
 		}
+	}
+	// 演示环境开关支持环境变量：部署侧只需加一个变量即可，不必改动 yaml 文件权限
+	if v := os.Getenv("BASE_BACKEND_DEMO_ENABLED"); v != "" {
+		GlobalConfig.Demo.Enabled = v == "1" || strings.EqualFold(v, "true")
+	}
+	if v := os.Getenv("BASE_BACKEND_DEMO_ADMIN_PASSWORD"); v != "" {
+		GlobalConfig.Demo.AdminPassword = v
 	}
 
 	// SQLite 相对路径解析（基于可执行文件目录）

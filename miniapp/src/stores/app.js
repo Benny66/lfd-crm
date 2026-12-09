@@ -20,6 +20,12 @@ export const useAppStore = defineStore('app', {
     userInfo: uni.getStorageSync('userInfo') ? JSON.parse(uni.getStorageSync('userInfo')) : null,
     permissions: uni.getStorageSync('permissions') ? JSON.parse(uni.getStorageSync('permissions')) : [],
     // logo 加载失败标记（如 config 配了但后端 static 下文件不存在）。不持久化。
+    // 演示环境标识（demo-environment spec）：与 PC/H5 同构承接，避免 system/info
+    // 字段成为「后端下发、前端无人消费」的死配置（brand-config 护栏会报错）。
+    // 小程序当前只有 index/login 两页且无破坏性写入口，故暂不渲染提示；
+    // 后续加「我的」页时直接用 demoMode / demoNotice 即可。
+    demoMode: uni.getStorageSync('demoMode') === '1',
+    demoNotice: uni.getStorageSync('demoNotice') || '',
     logoFailed: false,
   }),
   getters: {
@@ -34,6 +40,14 @@ export const useAppStore = defineStore('app', {
     setToken(token) {
       this.token = token
       uni.setStorageSync('token', token)
+    },
+    setDemoMode(demoMode) {
+      this.demoMode = !!demoMode
+      uni.setStorageSync('demoMode', demoMode ? '1' : '0')
+    },
+    setDemoNotice(demoNotice) {
+      this.demoNotice = demoNotice || ''
+      uni.setStorageSync('demoNotice', this.demoNotice)
     },
     setUserInfo(userInfo) {
       this.userInfo = userInfo
@@ -66,10 +80,12 @@ export const useAppStore = defineStore('app', {
           // miniapp 实际只使用 name（→ systemName）与 logo；favicon / login_bg 等
           // 字段对 miniapp 端「忽略不报错」（小程序无浏览器标签概念）。
           // eslint-disable-next-line no-unused-vars
-          const { name, subtitle, logo, logo_mark, favicon, footer, login_bg, login_bg_mobile } = res.data
+          const { name, subtitle, logo, logo_mark, favicon, footer, login_bg, login_bg_mobile, demo_mode, demo_notice } = res.data
           this.setSystemName(name || 'LFD CRM')
           this.setLogo(logo || '')
           this.setLogoMark(logo_mark || '')
+          this.setDemoMode(!!demo_mode)
+          this.setDemoNotice(demo_notice || '')
         }
       } catch (e) {
         // 静默失败，使用默认值

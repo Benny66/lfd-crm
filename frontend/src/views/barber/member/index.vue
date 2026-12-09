@@ -35,12 +35,13 @@
           下载模板
         </el-button>
         <el-button v-if="appStore.hasPermission('members:edit')" @click="openImport">导入</el-button>
-        <el-button v-if="appStore.hasPermission('members:view')" :loading="exporting" @click="handleExport">
+        <el-button v-if="appStore.hasPermission('members:view')" :loading="exporting" :disabled="appStore.demoMode" :title="appStore.demoMode ? '演示环境不开放全量导出' : ''" @click="handleExport">
           导出
         </el-button>
         <el-button
           v-if="appStore.hasPermission('members:edit')"
-          :disabled="!selectedRows.length"
+          :disabled="!selectedRows.length || appStore.demoMode"
+          :title="appStore.demoMode ? '演示环境不开放批量编辑' : ''"
           @click="openBatchEdit"
         >
           批量编辑
@@ -209,7 +210,8 @@
         <el-button
           type="primary"
           :loading="confirming"
-          :disabled="!importPreview || !importPreview.batch.success_rows"
+          :disabled="!importPreview || !importPreview.batch.success_rows || appStore.demoMode"
+          :title="appStore.demoMode ? '演示环境不开放导入确认，可先预览校验结果' : ''"
           @click="submitConfirmImport"
         >
           确认导入（{{ importPreview ? importPreview.batch.success_rows : 0 }} 行）

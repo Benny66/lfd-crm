@@ -29,6 +29,9 @@ func SetupRouter(r *gin.Engine) {
 	protected := api.Group("")
 	protected.Use(middleware.JWTAuth())
 	protected.Use(middleware.OperationLogger())
+	// 演示环境（config.demo.enabled）下拦截退款/删除/导出/导入写库/治理写；
+	// 未开启时直接 Next，零额外查询。放在 OperationLogger 之后，被拒的请求同样留痕。
+	protected.Use(middleware.DemoGuard())
 
 	// 用户相关（当前用户自身信息，无需权限码，JWT 即可）
 	protected.GET("/auth/info", controllers.GetUserInfo)

@@ -231,6 +231,10 @@ type yamlFile struct {
 		AppID  string `yaml:"app_id"`
 		Secret string `yaml:"secret"`
 	} `yaml:"wechat"`
+	Demo struct {
+		Enabled       bool   `yaml:"enabled"`
+		AdminPassword string `yaml:"admin_password"`
+	} `yaml:"demo"`
 }
 
 // loadYAMLConfig 从 config.yaml 加载配置
@@ -257,7 +261,15 @@ func loadYAMLConfig() {
 		return
 	}
 
-	// 覆盖默认值（仅覆盖非空字段）
+	applyYAMLConfig(yf)
+
+	log.Printf("已加载配置文件: %s", configPath)
+}
+
+// applyYAMLConfig 把 yaml 段覆盖到全局配置上（仅覆盖非空字段）。
+// 独立成函数是为了能被单测直接调用——演示环境曾经漏掉 yaml 通道，
+// 只认环境变量，结果用户配了 demo.enabled: true 却完全没生效。
+func applyYAMLConfig(yf yamlFile) {
 	if yf.App.Name != "" {
 		GlobalConfig.App.Name = yf.App.Name
 	}
@@ -324,8 +336,14 @@ func loadYAMLConfig() {
 	if yf.Wechat.Secret != "" {
 		GlobalConfig.Wechat.Secret = yf.Wechat.Secret
 	}
+	// 演示环境：默认 false，yaml 写 true 才覆盖；密码留空表示不做自愈，故非空才覆盖
+	if yf.Demo.Enabled {
+		GlobalConfig.Demo.Enabled = true
+	}
+	if yf.Demo.AdminPassword != "" {
+		GlobalConfig.Demo.AdminPassword = yf.Demo.AdminPassword
+	}
 
-	log.Printf("已加载配置文件: %s", configPath)
 }
 
 // resolveDSN 将相对路径的 DSN 转为相对于可执行文件所在目录的绝对路径

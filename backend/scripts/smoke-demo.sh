@@ -213,5 +213,60 @@ for spec in "GET /api/orders/export" "DELETE /api/users/999999" "POST /api/order
 done
 echo "   ✔ 退款/删除/导出不再被演示拦截"
 
+# ---------------------------------------------------------------- 只靠 yaml 开启
+echo "==> [6] 只写 config.yaml 开启演示（不注入任何 demo 环境变量）"
+stop_server
+# 曾经这里是个真 bug：yamlFile 结构体没有 demo 段，配了 demo.enabled: true
+# 也完全没生效。故这一步必须用真实配置文件 + 真实二进制验证。
+cat > "$TMP_DIR/config.yaml" <<YAML
+demo:
+  enabled: true
+  admin_password: "$ADMIN_PWD"
+YAML
+# 把库里密码改坏，确认 yaml 里的密码真的进了自愈逻辑
+sqlite3 "$DB_FILE" "UPDATE users SET password='broken' WHERE username='admin';"
+
+env BASE_BACKEND_SERVER_PORT="$PORT" \
+    BASE_BACKEND_DB_DSN="$DB_FILE" \
+    BASE_BACKEND_GIN_MODE=release \
+    "$BIN_FILE" >"$SERVER_LOG" 2>&1 &
+SERVER_PID=$!
+ready=0
+for _ in $(seq 1 40); do
+  if curl -sf "$BASE_URL/api/system/info" >/dev/null 2>&1; then ready=1; break; fi
+  sleep 0.5
+done
+if [[ "$ready" != "1" ]]; then
+  echo "❌ 仅靠 config.yaml 启动失败" >&2
+  cat "$SERVER_LOG" >&2
+  exit 1
+fi
+
+info="$(req - GET /api/system/info | sed '$d')"
+if [[ "$(printf '%s' "$info" | jq -r '.data.demo_mode')" != "true" ]]; then
+  echo "❌ config.yaml 的 demo.enabled 未生效（demo_mode 仍为 false）" >&2
+  echo "$info" >&2
+  exit 1
+fi
+echo "   ✔ config.yaml 的 demo.enabled 生效"
+
+TOKEN="$(login admin "$ADMIN_PWD")"
+if [[ -z "$TOKEN" ]]; then
+  echo "❌ config.yaml 的 demo.admin_password 未用于自愈，admin 无法登录" >&2
+  tail -20 "$SERVER_LOG" >&2
+  exit 1
+fi
+echo "   ✔ config.yaml 的 demo.admin_password 用于自愈"
+
+# yaml 开启的演示同样要拦改密
+out="$(req "$TOKEN" PUT /api/auth/password "{\"old_password\":\"${ADMIN_PWD}\",\"new_password\":\"hacked-5678\"}")"
+body="$(printf '%s' "$out" | sed '$d')"
+if ! printf '%s' "$body" | jq -r '.message' | grep -q '演示环境已锁定'; then
+  echo "❌ yaml 开启演示后 admin 改密未被拦下" >&2
+  echo "$body" >&2
+  exit 1
+fi
+echo "   ✔ yaml 开启演示后 admin 改密被拦下"
+
 echo ""
 echo "✅ 演示环境限制冒烟通过"

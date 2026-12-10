@@ -1,7 +1,7 @@
 # Base 脚手架统一入口：AI 只需记住 make <target>，无需记忆零散脚本路径。
 # 目标：test / lint / smoke / gen / build / dev
 
-.PHONY: test lint smoke smoke-demo smoke-dashboard smoke-brand gen init build dev dev-backend dev-frontend dev-mp build-mp seed-demo
+.PHONY: test lint smoke smoke-demo smoke-dashboard smoke-brand smoke-visual gen init build dev dev-backend dev-frontend dev-mp build-mp seed-demo
 
 # 后端全部测试（含 internal/guard 架构护栏）
 test:
@@ -29,6 +29,9 @@ smoke-dashboard:
 # 品牌色下发冒烟（brand-color-single-source）：主色采样 / 危险色固定 / 缓存 / 无 logo 回退
 smoke-brand:
 	backend/scripts/smoke-brand.sh
+
+smoke-visual:
+	backend/scripts/smoke-visual.sh
 
 # 为统计报表生成示例数据（幂等；-force 重建，-reset 清理）
 seed-demo:

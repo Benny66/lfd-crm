@@ -5,9 +5,9 @@
     <van-loading v-if="loading" class="loading" size="24px">加载中</van-loading>
 
     <!-- 充值必须落到具体账户：没有账户时先引导选客户，而不是让店员手输账户ID -->
-    <van-empty v-else-if="!form.account_id" description="请先选择客户">
+    <EmptyState v-else-if="!form.account_id" type="member" description="请先选择客户">
       <van-button round type="primary" @click="goPick">去选择客户</van-button>
-    </van-empty>
+    </EmptyState>
 
     <van-form v-else @submit="handleSubmit">
       <van-cell-group inset title="账户">
@@ -89,6 +89,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { createBarberRecharge, getBarberAccount, getBarberMemberList, getBarberStoreConfig } from '@/api'
 import { RECHARGE_PAY_METHOD_OPTIONS, relationLabel, subjectTypeLabel, toCents, yuan } from '@/utils/barber'
+import EmptyState from '@/components/EmptyState.vue'
 
 const route = useRoute()
 const router = useRouter()

@@ -3,9 +3,9 @@
     <van-nav-bar title="购买次卡" left-text="返回" left-arrow @click-left="router.back()" />
 
     <!-- 购卡必须落到具体账户：没有账户时先引导选客户，而不是让店员手输账户ID -->
-    <van-empty v-if="!form.account_id" description="请先选择客户">
+    <EmptyState v-if="!form.account_id" type="member" description="请先选择客户">
       <van-button round type="primary" @click="goPick">去选择客户</van-button>
-    </van-empty>
+    </EmptyState>
 
     <van-form v-else @submit="handleSubmit">
       <van-cell-group inset title="账户">
@@ -54,6 +54,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { createBarberCard, getBarberAccount, getBarberMemberList, getBarberServiceItemList } from '@/api'
 import { relationLabel, toCents, yuan } from '@/utils/barber'
+import EmptyState from '@/components/EmptyState.vue'
 
 const route = useRoute()
 const router = useRouter()

@@ -13,7 +13,8 @@
     "smoke:select": "node scripts/smoke-relation-select.mjs",
     "smoke:ux": "node scripts/smoke-ux.mjs",
     "smoke:dashboard": "node scripts/smoke-dashboard.mjs",
-    "smoke:theme": "node scripts/smoke-theme.mjs"
+    "smoke:theme": "node scripts/smoke-theme.mjs",
+    "smoke:visual": "node scripts/smoke-visual.mjs"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",

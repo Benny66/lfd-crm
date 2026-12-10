@@ -43,8 +43,8 @@
             </template>
           </van-cell>
         </div>
-        <van-empty v-if="!items.length" description="暂无上架项目" />
-        <van-empty v-else-if="!filteredItems.length" description="没有匹配的项目" image-size="60" />
+        <EmptyState v-if="!items.length" type="member" description="暂无上架项目" />
+        <EmptyState v-else-if="!filteredItems.length" type="member" description="没有匹配的项目" :size="60" />
       </van-cell-group>
 
       <van-cell-group inset title="支付方式（可组合）">
@@ -152,7 +152,7 @@
           is-link
           @click="pickCard(c)"
         />
-        <van-empty v-if="!pickerCards.length" description="本单项目暂无可用的次卡" />
+        <EmptyState v-if="!pickerCards.length" type="member" description="本单项目暂无可用的次卡" />
       </van-cell-group>
     </van-popup>
 
@@ -163,7 +163,7 @@
         @confirm="pickStylist"
         @cancel="stylistPickerVisible = false"
       />
-      <van-empty v-if="!stylistColumns.length" description="暂无可选发型师" />
+      <EmptyState v-if="!stylistColumns.length" type="member" description="暂无可选发型师" />
     </van-popup>
   </div>
 </template>
@@ -180,6 +180,7 @@ import {
   getBarberStylistList,
 } from '@/api'
 import { payMethodLabel, toCents, yuan } from '@/utils/barber'
+import EmptyState from '@/components/EmptyState.vue'
 
 const route = useRoute()
 const router = useRouter()

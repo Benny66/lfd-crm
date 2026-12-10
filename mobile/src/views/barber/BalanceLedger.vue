@@ -13,13 +13,13 @@
       />
     </van-cell-group>
 
-    <van-empty v-else description="请先选择客户">
+    <EmptyState v-else type="member" description="请先选择客户">
       <van-button round type="primary" @click="goPick">去选择客户</van-button>
-    </van-empty>
+    </EmptyState>
 
     <van-loading v-if="accountId && loading" class="loading" size="24px">加载中</van-loading>
 
-    <van-empty v-else-if="accountId && !list.length" description="暂无余额流水" />
+    <EmptyState v-else-if="accountId && !list.length" type="ledger" description="暂无余额流水" />
 
     <!-- 后端按时间倒序返回，前端不做二次排序 -->
     <van-cell-group v-else-if="accountId" inset>
@@ -59,6 +59,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { getBarberAccount, getBarberBalanceLedgerList, markBarberLedgerNotified } from '@/api'
 import { balanceChangeLabel, fmtTime, yuan } from '@/utils/barber'
+import EmptyState from '@/components/EmptyState.vue'
 
 const route = useRoute()
 const router = useRouter()

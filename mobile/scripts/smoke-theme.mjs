@@ -68,6 +68,26 @@ check('无 logo 时未注入默认主色（按钮会回到 Vant 默认蓝）', s
 const appRoot = read('src/App.vue')
 check('App.vue 未拉取系统信息（非首页直达时主题会丢失）', appRoot.includes('fetchSystemInfo'))
 
+// ---------- 3.8 空状态必须走 EmptyState（brand-visual-assets） ----------
+// Vant 默认灰插画与深藏青品牌色不在一个语言里；直接写 <van-empty 会绕过统一封装，
+// 换图时又得满仓库找。EmptyState.vue 自己当然要用 van-empty，故排除自身。
+const bareEmpty = []
+function walkVue(dir) {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name)
+    if (statSync(p).isDirectory()) {
+      walkVue(p)
+      continue
+    }
+    if (!p.endsWith('.vue')) continue
+    if (p.endsWith('components/EmptyState.vue')) continue
+    const src = readFileSync(p, 'utf8')
+    if (/<van-empty[\s>]/.test(src)) bareEmpty.push(p.replace(root + '/', ''))
+  }
+}
+walkVue(resolve(root, 'src'))
+check('存在绕过 EmptyState 的裸 van-empty', bareEmpty.length === 0, bareEmpty.slice(0, 5).join(' / '))
+
 // ---------- 4. 危险按钮保持 danger 语义 ----------
 const mine = read('src/views/Mine.vue')
 check('退出登录不再是 danger 按钮', /type="danger"[^>]*@click="handleLogout"/.test(mine))
@@ -76,4 +96,4 @@ if (failures.length) {
   process.stderr.write(`smoke:theme 失败 ${failures.length} 项：\n${failures.map((f) => `- ${f}`).join('\n')}\n`)
   process.exit(1)
 }
-process.stdout.write('smoke:theme 通过（Vant 变量 / 无硬编码 / 后端主色 / 全局注入 / 危险语义 5 组 13 项）\n')
+process.stdout.write('smoke:theme 通过（Vant 变量 / 无硬编码 / 后端主色 / 全局注入 / 空状态封装 / 危险语义 6 组 14 项）\n')

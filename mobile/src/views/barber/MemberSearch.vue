@@ -48,7 +48,7 @@
       </van-cell-group>
 
       <!-- 查无此人时最可能要做的事就是登记：空态里直接给入口，不让店员自己找 -->
-      <van-empty v-else-if="!loading" description="未检索到成员">
+      <EmptyState v-else-if="!loading" type="member" description="未检索到成员">
         <van-button
           v-if="canCreateMember"
           round
@@ -57,7 +57,7 @@
         >
           去登记新客
         </van-button>
-      </van-empty>
+      </EmptyState>
     </van-list>
   </div>
 </template>
@@ -68,6 +68,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 import { getBarberMemberList } from '@/api'
 import { relationLabel } from '@/utils/barber'
+import EmptyState from '@/components/EmptyState.vue'
 
 const route = useRoute()
 const router = useRouter()

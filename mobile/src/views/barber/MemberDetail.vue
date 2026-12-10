@@ -66,7 +66,7 @@
               :value="`${yuan(l.principal_change_cents)} / ${yuan(l.gift_change_cents)}`"
             />
           </van-cell-group>
-          <van-empty v-if="!balanceLedgers.length" description="暂无余额流水" />
+          <EmptyState v-if="!balanceLedgers.length" type="ledger" description="暂无余额流水" />
         </van-tab>
         <van-tab title="订单">
           <van-cell-group inset>
@@ -78,7 +78,7 @@
               :value="`${yuan(o.paid_cents)} 元 / ${o.points_earned} 分`"
             />
           </van-cell-group>
-          <van-empty v-if="!orders.length" description="暂无订单" />
+          <EmptyState v-if="!orders.length" type="appointment" description="暂无订单" />
         </van-tab>
         <van-tab title="理发记录">
           <div class="haircut-list">
@@ -94,7 +94,7 @@
                 </div>
               </div>
             </div>
-            <van-empty v-if="!haircuts.length" description="暂无理发记录" />
+            <EmptyState v-if="!haircuts.length" type="appointment" description="暂无理发记录" />
             <div class="hc-action">
               <van-button block type="primary" plain icon="photograph" @click="goHaircut">拍照记录</van-button>
             </div>
@@ -110,7 +110,7 @@
               :value="String(p.amount)"
             />
           </van-cell-group>
-          <van-empty v-if="!pointsLedgers.length" description="暂无积分流水" />
+          <EmptyState v-if="!pointsLedgers.length" type="ledger" description="暂无积分流水" />
         </van-tab>
       </van-tabs>
 
@@ -148,6 +148,7 @@ import {
   toArray,
   yuan,
 } from '@/utils/barber'
+import EmptyState from '@/components/EmptyState.vue'
 
 const route = useRoute()
 const router = useRouter()

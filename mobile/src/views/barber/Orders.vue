@@ -28,9 +28,11 @@
       </button>
     </div>
 
-    <div v-if="!loading && !list.length" class="empty">
-      {{ range === 1 ? '今天还没有订单' : '最近 7 天还没有订单' }}
-    </div>
+    <EmptyState
+      v-if="!loading && !list.length"
+      type="appointment"
+      :description="range === 1 ? '今天还没有订单' : '最近 7 天还没有订单'"
+    />
 
     <van-list
       v-model:loading="loading"
@@ -63,6 +65,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { getBarberOrderList } from '@/api'
 import { dateRangeParam, fmtTime, orderStatusLabel, orderStatusTag, yuan } from '@/utils/barber'
+import EmptyState from '@/components/EmptyState.vue'
 
 const RANGES = [
   { days: 1, label: '今日' },

@@ -77,7 +77,7 @@
       </div>
     </template>
 
-    <van-empty v-else description="订单不存在或已被删除" />
+    <EmptyState v-else type="forbidden" description="订单不存在或已被删除" />
   </div>
 </template>
 
@@ -94,6 +94,7 @@ import { showConfirmDialog, showToast } from 'vant'
 import { getBarberMember, getBarberOrder, refundBarberOrder } from '@/api'
 import { useAppStore } from '@/stores/app'
 import { fmtTime, orderStatusLabel, payMethodLabel, yuan } from '@/utils/barber'
+import EmptyState from '@/components/EmptyState.vue'
 
 const route = useRoute()
 const router = useRouter()

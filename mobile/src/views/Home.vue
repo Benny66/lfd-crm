@@ -53,8 +53,7 @@
       </div>
 
       <div v-if="recentLoading" class="state">加载中…</div>
-      <div v-else-if="!recent.length" class="state">
-        今天还没有开单
+      <EmptyState v-else-if="!recent.length" type="appointment" description="今天还没有开单" :size="96">
         <van-button
           v-if="canCreateOrder"
           size="small"
@@ -64,7 +63,7 @@
         >
           去开单
         </van-button>
-      </div>
+      </EmptyState>
       <div v-else class="cards">
         <div v-for="o in recent" :key="o.id" class="card" @click="openMember(o)">
           <div class="card-main">
@@ -96,6 +95,7 @@ import {
   orderStatusTag,
   yuan,
 } from '@/utils/barber'
+import EmptyState from '@/components/EmptyState.vue'
 
 const router = useRouter()
 const appStore = useAppStore()

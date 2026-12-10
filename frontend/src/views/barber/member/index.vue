@@ -80,6 +80,9 @@
             <el-button link type="primary" @click="goDetail(row.id)">详情</el-button>
           </template>
         </el-table-column>
+        <template #empty>
+          <EmptyBlock type="member" description="没有符合条件的客户，换个姓名或手机号后四位试试" />
+        </template>
       </el-table>
 
       <el-pagination
@@ -295,6 +298,7 @@ import {
   relationLabel,
 } from '@/utils/barber'
 import AccountSelect from '@/components/AccountSelect.vue'
+import EmptyBlock from '@/components/EmptyBlock.vue'
 
 const appStore = useAppStore()
 const router = useRouter()

@@ -98,6 +98,9 @@
             <el-button link type="primary" @click="router.push({ name: 'BarberConsume', query: { order_id: row.id } })">编辑消费</el-button>
           </template>
         </el-table-column>
+        <template #empty>
+          <EmptyBlock type="appointment" description="这段时间没有订单，换个时间范围看看" />
+        </template>
       </el-table>
 
       <el-pagination
@@ -299,6 +302,7 @@ import {
   refundBarberOrder,
 } from '@/api'
 import { fmtTime, ORDER_STATUS_OPTIONS, PAY_METHOD_OPTIONS, balanceChangeLabel, orderSourceLabel, orderStatusLabel, orderStatusTag, payMethodLabel, pointsChangeLabel, toCents, yuan } from '@/utils/barber'
+import EmptyBlock from '@/components/EmptyBlock.vue'
 
 const appStore = useAppStore()
 const router = useRouter()

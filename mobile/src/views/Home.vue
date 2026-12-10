@@ -85,6 +85,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { ACTION_PALETTE } from '@/utils/palette'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 import { getBarberOrderList, getTodaySummary } from '@/api'
@@ -122,8 +123,7 @@ const ALL_ACTIONS = [
     label: '开单',
     icon: 'cashier-o',
     permission: 'orders:create',
-    bg: '#e8f3ff',
-    color: '#1989fa',
+    ...ACTION_PALETTE.checkout,
     to: { name: 'BarberMemberSearch', query: { redirect: 'checkout' } },
   },
   {
@@ -131,8 +131,7 @@ const ALL_ACTIONS = [
     label: '客户查档',
     icon: 'search',
     permission: 'members:view',
-    bg: '#f0efff',
-    color: '#6c5ce7',
+    ...ACTION_PALETTE.members,
     to: '/barber/members',
   },
   {
@@ -140,8 +139,7 @@ const ALL_ACTIONS = [
     label: '新客登记',
     icon: 'add-o',
     permission: 'members:create',
-    bg: '#e8f8ee',
-    color: '#07c160',
+    ...ACTION_PALETTE.register,
     to: '/barber/register',
   },
   {
@@ -149,8 +147,7 @@ const ALL_ACTIONS = [
     label: '储值充值',
     icon: 'balance-o',
     permission: 'recharges:create',
-    bg: '#fff7e6',
-    color: '#ffb400',
+    ...ACTION_PALETTE.recharge,
     to: { name: 'BarberMemberSearch', query: { redirect: 'recharge' } },
   },
   {
@@ -158,8 +155,7 @@ const ALL_ACTIONS = [
     label: '记一笔',
     icon: 'records',
     permission: 'haircut_records:create',
-    bg: '#fff2e8',
-    color: '#ff8f1f',
+    ...ACTION_PALETTE.haircut,
     to: { name: 'BarberMemberSearch', query: { redirect: 'haircut' } },
   },
   {
@@ -167,8 +163,7 @@ const ALL_ACTIONS = [
     label: '全部订单',
     icon: 'orders-o',
     permission: 'orders:view',
-    bg: '#eef6ff',
-    color: '#3a86ff',
+    ...ACTION_PALETTE.orders,
     to: '/barber/orders',
   },
 ]
@@ -213,7 +208,6 @@ function startOrder() {
 }
 
 onMounted(() => {
-  appStore.fetchSystemInfo()
   loadSummary()
   loadRecent()
 })
@@ -235,7 +229,7 @@ onMounted(() => {
 
 .hero {
   padding: 20px 16px 16px;
-  background: linear-gradient(160deg, var(--van-primary-color, #1989fa) 0%, #3f9bff 100%);
+  background: linear-gradient(160deg, var(--brand-from, #1f6feb) 0%, var(--brand-to, #0d3b8c) 100%);
   color: #fff;
 }
 

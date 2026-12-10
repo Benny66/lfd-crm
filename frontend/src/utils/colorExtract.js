@@ -16,6 +16,10 @@ const BLACK = '#000000'
 export const DEFAULT_PRIMARY = '#1f6feb'
 export const DEFAULT_BRAND_TO = '#0d3b8c'
 
+// DANGER_COLOR 危险操作按钮的固定色，与后端 services.DangerColor 同值。
+// 仅在「后端没下发 danger_color」时使用；正常情况下以后端值为准（brand-color-single-source）。
+export const DANGER_COLOR = '#d64545'
+
 // 采样尺寸：64×64 = 4096 像素，遍历 < 1ms，用户无感（design D2）
 const SAMPLE_SIZE = 64
 // 色相分桶粒度：每 10° 一桶，共 36 桶
@@ -255,6 +259,10 @@ export function deriveThemeVars(primaryHex) {
   const brandTo = mixHex(primary, BLACK, BRAND_TO_WEIGHT)
 
   return {
+    // Vant 的主题变量：H5 全部按钮 / 标签 / TabBar 选中态认这两个。
+    // 之前只派生 Element 那一套，Vant 一直回落到内置默认蓝，这是「按钮不跟主题色」的根因。
+    '--van-primary-color': primary,
+    '--van-danger-color': DANGER_COLOR,
     '--el-color-primary': primary,
     '--el-color-primary-light-3': mixHex(primary, WHITE, LIGHT_3_WEIGHT),
     '--el-color-primary-light-5': mixHex(primary, WHITE, LIGHT_5_WEIGHT),
@@ -275,7 +283,8 @@ function documentRoot() {
 }
 
 /**
- * 把主题变量注入 :root，使 Element Plus 全站组件与登录页渐变跟随变化。
+ * 把主题变量注入 :root，使 Vant 组件（按钮/标签/TabBar）、Element Plus 组件
+ * 与登录页渐变一起跟随品牌色。
  */
 export function applyThemeVars(vars) {
   const root = documentRoot()

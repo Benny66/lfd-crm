@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"base-backend/config"
+	"base-backend/services"
 	"base-backend/utils"
 
 	"github.com/gin-gonic/gin"
@@ -50,6 +51,10 @@ func GetSystemInfo(c *gin.Context) {
 		"login_bg_mobile": staticURL(app.LoginBgMobile),
 		"demo_mode":       demoMode,
 		"demo_notice":     demoNotice,
+		// 品牌色（openspec/changes/brand-color-single-source）：主色由后端从 logo 采样，
+		// 三端消费同一个值。小程序没有 DOM 取不了色，靠这两个字段才能跟随主题。
+		"primary_color": services.PrimaryColor(),
+		"danger_color":  services.DangerColor,
 	})
 }
 

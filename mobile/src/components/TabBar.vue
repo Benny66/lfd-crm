@@ -116,7 +116,7 @@ function goCenter() {
 }
 
 .tab-item.active {
-  color: var(--van-primary-color, #1989fa);
+  color: var(--van-primary-color);
 }
 
 .tab-label {
@@ -139,7 +139,7 @@ function goCenter() {
   width: 46px;
   height: 46px;
   border-radius: 50%;
-  background: var(--van-primary-color, #1989fa);
+  background: var(--van-primary-color);
   color: #fff;
   box-shadow: 0 4px 12px rgba(25, 137, 250, 0.4);
 }

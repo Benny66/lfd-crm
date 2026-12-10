@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { getSystemInfo } from '@/api'
 import {
+  DEFAULT_PRIMARY,
   applyThemeVars,
   clearThemeVars,
   deriveThemeVars,
@@ -10,7 +11,7 @@ import {
 // BRAND_CACHE_VERSION 缓存结构版本。deriveThemeVars 的输出结构或算法变化时 +1，
 // 让老缓存整体失效——design D5 只覆盖了「换 logo 自动失效」，管不到基座升级后
 // 旧缓存把旧算法算出的色值钉死在本地。
-const BRAND_CACHE_VERSION = 'v1'
+const BRAND_CACHE_VERSION = 'v2'
 
 // brandCacheKey 把 logo URL 编进缓存 key：换 logo 文件名即自动失效重算（design D5）。
 function brandCacheKey(logoUrl) {
@@ -118,18 +119,32 @@ export const useAppStore = defineStore('app', {
       if (this.isAdmin) return true
       return this.permissions.includes(code)
     },
-    // applyBrandTheme 从 logo 提取主色并注入全站主题变量（brand-color-extract spec）。
-    // 任一环节失败（无 logo / 加载失败 / 纯灰或透明）都回退默认蓝色，
-    // 保证基座零配置开箱即用、视觉与现状一致。
-    async applyBrandTheme(logoUrl) {
+    // applyBrandTheme 注入全站主题变量（brand-color-single-source）。
+    //
+    // 取值优先级：后端下发的 primary_color → 本地从 logo 提取（兜底老后端）→ 默认主色。
+    // 后端值优先不是为了省事：PC 与 H5 必须同色，两边各自采样迟早会差一点。
+    async applyBrandTheme(logoUrl, primaryColor, dangerColor) {
       // 整条链路兜底：本 action 被 fetchSystemInfo 以「即发即忘」方式调用（不 await，
       // 免得图片加载拖慢品牌信息渲染），故必须自己吞掉所有异常——否则会产生
       // unhandled rejection，且主题变量停在半注入状态。
       try {
-        // 回退 = 不注入：清掉可能残留的变量，交回各端 CSS 的 var() fallback。
-        // 不注入默认蓝色是因为两端渐变起点本就不同色，统一注入会让移动端变色。
+        // 危险色单独注入：Element 的 danger 不在 deriveThemeVars 的主色派生里，
+        // 且它固定不随 logo 变化（退出/删除/退款必须一直是红）
+        const danger = String(dangerColor || '').trim()
+        if (/^#[0-9a-fA-F]{6}$/.test(danger)) {
+          applyThemeVars({ '--el-color-danger': danger })
+        }
+
+        // 后端已算好：直接用，跳过本地 Canvas 采样与缓存
+        const injected = String(primaryColor || '').trim()
+        if (/^#[0-9a-fA-F]{6}$/.test(injected)) {
+          applyThemeVars(deriveThemeVars(injected))
+          return
+        }
+
+        // 老后端（无 primary_color）：退回本地提取
         if (!logoUrl) {
-          clearThemeVars()
+          applyThemeVars(deriveThemeVars(DEFAULT_PRIMARY))
           return
         }
 
@@ -142,24 +157,24 @@ export const useAppStore = defineStore('app', {
         }
 
         const primary = await extractDominantColor(logoUrl)
-        // 提取失败（纯灰 / 全透明 / 加载失败）与无 logo 同路径回退
-        if (!primary) {
-          clearThemeVars()
-          return
-        }
-
-        const vars = deriveThemeVars(primary)
+        // 提取失败（纯灰 / 全透明 / 加载失败）落到默认主色：变量空着会让组件用内置蓝
+        const vars = deriveThemeVars(primary || DEFAULT_PRIMARY)
         applyThemeVars(vars)
         writeBrandCache(cacheKey, vars)
       } catch (e) {
-        clearThemeVars()
+        // 兜底也失败时不静默留白：至少把默认主色注入上
+        try {
+          applyThemeVars(deriveThemeVars(DEFAULT_PRIMARY))
+        } catch (_) {
+          clearThemeVars()
+        }
       }
     },
     async fetchSystemInfo() {
       try {
         const res = await getSystemInfo()
         if (res.code === 200 && res.data) {
-          const { name, subtitle, logo, logo_mark, favicon, footer, login_bg, login_bg_mobile, demo_mode, demo_notice } = res.data
+          const { name, subtitle, logo, logo_mark, favicon, footer, login_bg, login_bg_mobile, demo_mode, demo_notice, primary_color, danger_color } = res.data
           this.setSystemName(name || 'LFD CRM')
           this.setSubtitle(subtitle || '')
           this.setLogo(logo || '')
@@ -170,7 +185,7 @@ export const useAppStore = defineStore('app', {
           this.setDemoMode(!!demo_mode)
           this.setDemoNotice(demo_notice || '')
           // 品牌色派生必须在拿到 logo 之后：无 logo / 提取失败都回退默认蓝色
-          this.applyBrandTheme(logo || '')
+          this.applyBrandTheme(logo || '', primary_color, danger_color)
           // 运行时动态设置浏览器标签图标（favicon 跟随 config，而非编译期写死）
           if (favicon) {
             let link = document.querySelector('link[rel="icon"]')

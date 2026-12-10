@@ -10,6 +10,11 @@ import { getSystemInfo } from '@/api'
 //
 // 持久化用 uni.getStorageSync / uni.setStorageSync（小程序无 localStorage）。
 // token 由 stores/app.js 统一管理（setToken 写入），utils/request.js 从 storage 读取。
+// 与后端 services.DefaultPrimaryColor / services.DangerColor 同值：
+// 接口拿不到时的兜底，保证按钮永远有品牌色而不是系统默认色。
+const DEFAULT_PRIMARY_COLOR = '#1f6feb'
+const DEFAULT_DANGER_COLOR = '#d64545'
+
 export const useAppStore = defineStore('app', {
   state: () => ({
     systemName: uni.getStorageSync('systemName') || '',
@@ -26,6 +31,10 @@ export const useAppStore = defineStore('app', {
     // 后续加「我的」页时直接用 demoMode / demoNotice 即可。
     demoMode: uni.getStorageSync('demoMode') === '1',
     demoNotice: uni.getStorageSync('demoNotice') || '',
+    // 品牌色（brand-color-single-source）：小程序没有 DOM，做不了 canvas 取色，
+    // 只能消费后端从 logo 采样后下发的值。缓存到 storage 是为了冷启动首屏不闪默认色。
+    primaryColor: uni.getStorageSync('primaryColor') || DEFAULT_PRIMARY_COLOR,
+    dangerColor: uni.getStorageSync('dangerColor') || DEFAULT_DANGER_COLOR,
     logoFailed: false,
   }),
   getters: {
@@ -69,6 +78,16 @@ export const useAppStore = defineStore('app', {
       this.logoMark = logoMark
       uni.setStorageSync('logoMark', logoMark)
     },
+    setBrandColors(primaryColor, dangerColor) {
+      if (primaryColor) {
+        this.primaryColor = primaryColor
+        uni.setStorageSync('primaryColor', primaryColor)
+      }
+      if (dangerColor) {
+        this.dangerColor = dangerColor
+        uni.setStorageSync('dangerColor', dangerColor)
+      }
+    },
     markLogoFailed() {
       this.logoFailed = true
     },
@@ -80,12 +99,14 @@ export const useAppStore = defineStore('app', {
           // miniapp 实际只使用 name（→ systemName）与 logo；favicon / login_bg 等
           // 字段对 miniapp 端「忽略不报错」（小程序无浏览器标签概念）。
           // eslint-disable-next-line no-unused-vars
-          const { name, subtitle, logo, logo_mark, favicon, footer, login_bg, login_bg_mobile, demo_mode, demo_notice } = res.data
+          const { name, subtitle, logo, logo_mark, favicon, footer, login_bg, login_bg_mobile, demo_mode, demo_notice, primary_color, danger_color } = res.data
           this.setSystemName(name || 'LFD CRM')
           this.setLogo(logo || '')
           this.setLogoMark(logo_mark || '')
           this.setDemoMode(!!demo_mode)
           this.setDemoNotice(demo_notice || '')
+          // 品牌色：后端下发优先，缺失时保留 storage 里的上次值
+          this.setBrandColors(primary_color, danger_color)
         }
       } catch (e) {
         // 静默失败，使用默认值

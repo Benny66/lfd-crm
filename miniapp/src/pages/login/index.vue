@@ -14,7 +14,14 @@
     <view class="login-action">
       <view v-if="loading" class="loading-tip">登录中...</view>
       <view v-else-if="errorMsg" class="error-tip">{{ errorMsg }}</view>
-      <button class="login-btn" type="primary" :loading="loading" @click="handleLogin">
+      <!-- 品牌色由后端 system/info 下发；小程序无法动态改 page 的 CSS 变量，故用 :style 绑 -->
+      <button
+        class="login-btn"
+        type="primary"
+        :loading="loading"
+        :style="{ background: appStore.primaryColor, borderColor: appStore.primaryColor }"
+        @click="handleLogin"
+      >
         微信一键登录
       </button>
     </view>
@@ -70,6 +77,9 @@ async function handleLogin() {
 
 // 页面加载时自动触发登录（小程序首屏即登录是常见交互）
 onLoad(() => {
+  // 先刷品牌色再自动登录：登录页是用户看到的第一屏，
+  // storage 里可能是上家门店的旧色，等接口回来会闪一下
+  appStore.fetchSystemInfo()
   handleLogin()
 })
 </script>

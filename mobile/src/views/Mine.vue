@@ -139,8 +139,8 @@ async function handleLogout() {
   width: 70px;
   height: 70px;
   border-radius: 50%;
-  background: #e8f3ff;
-  color: #1989fa;
+  background: rgba(0, 0, 0, 0.04);
+  color: var(--van-primary-color);
   font-size: 28px;
   font-weight: 600;
   display: flex;

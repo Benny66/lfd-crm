@@ -10,7 +10,7 @@
         v-if="tabooTags.length"
         class="taboo"
         color="#fff"
-        background="#ee0a24"
+        background="var(--van-danger-color)"
         :text="`禁忌：${tabooTags.join('、')}`"
       />
 

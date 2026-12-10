@@ -172,7 +172,7 @@ onMounted(() => {
 }
 
 .range-item.active {
-  background: var(--van-primary-color, #1989fa);
+  background: var(--van-primary-color);
   color: #fff;
 }
 
@@ -196,7 +196,7 @@ onMounted(() => {
 
 .status-item.active {
   background: #e8f3ff;
-  color: var(--van-primary-color, #1989fa);
+  color: var(--van-primary-color);
   font-weight: 500;
 }
 

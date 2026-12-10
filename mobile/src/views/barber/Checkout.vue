@@ -467,7 +467,7 @@ onMounted(fetchContext)
   grid-column: span 2;
 }
 .shortfall {
-  color: #ee0a24;
+  color: var(--van-danger-color);
   font-size: 12px;
 }
 .submit-bar {

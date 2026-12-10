@@ -158,7 +158,7 @@ async function onRefund() {
       title: '整单退款',
       message: `将退回 ¥${yuan(order.value.paid_cents)}，储值与积分按原路回滚，确定继续？`,
       confirmButtonText: '确认退款',
-      confirmButtonColor: '#ee0a24',
+      confirmButtonColor: 'var(--van-danger-color)',
     })
   } catch {
     return

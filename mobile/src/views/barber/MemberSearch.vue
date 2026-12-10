@@ -180,8 +180,8 @@ onMounted(handleSearch)
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: #ecf5ff;
-  color: #409eff;
+  background: rgba(0, 0, 0, 0.04);
+  color: var(--van-primary-color);
   display: flex;
   align-items: center;
   justify-content: center;

@@ -60,7 +60,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, onMounted } from 'vue'
+import { ref, reactive, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { login } from '@/api'
@@ -125,10 +125,6 @@ async function handleLogin() {
     loading.value = false
   }
 }
-
-onMounted(() => {
-  appStore.fetchSystemInfo()
-})
 </script>
 
 <style scoped>
@@ -154,10 +150,10 @@ onMounted(() => {
   padding: 24px;
   overflow: hidden;
   /* 无背景图时的兜底：渐变（scrim 仅在有图时叠加）。
-     色源取注入到 :root 的品牌变量，未注入时回退移动端现有的 #1989fa → #0d3b8c。 */
+     色源取注入到 :root 的品牌变量，未注入时回退全站默认主色（与 PC 同值）。 */
   background: linear-gradient(
     135deg,
-    var(--brand-from, #1989fa) 0%,
+    var(--brand-from, #1f6feb) 0%,
     var(--brand-to, #0d3b8c) 100%
   );
 }
@@ -233,7 +229,7 @@ onMounted(() => {
 .inline-tip {
   margin: 12px 16px 0;
   font-size: 12px;
-  color: #ee0a24;
+  color: var(--van-danger-color);
 }
 
 .login-tip {

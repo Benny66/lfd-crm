@@ -2,7 +2,7 @@
   <div class="page">
     <van-nav-bar title="理发记录" left-text="返回" left-arrow @click-left="router.back()" />
 
-    <van-notice-bar v-if="!hasPhotoConsent" color="#fff" background="#ee0a24" wrapable>
+    <van-notice-bar v-if="!hasPhotoConsent" color="#fff" background="var(--van-danger-color)" wrapable>
       该成员尚未取得照片使用同意，拍照与相册入口已禁用。
     </van-notice-bar>
 

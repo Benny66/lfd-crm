@@ -12,7 +12,8 @@
     "smoke:forms": "node scripts/smoke-payment-forms.mjs",
     "smoke:select": "node scripts/smoke-relation-select.mjs",
     "smoke:ux": "node scripts/smoke-ux.mjs",
-    "smoke:dashboard": "node scripts/smoke-dashboard.mjs"
+    "smoke:dashboard": "node scripts/smoke-dashboard.mjs",
+    "smoke:theme": "node scripts/smoke-theme.mjs"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",

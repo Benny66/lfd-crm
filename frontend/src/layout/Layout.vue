@@ -34,24 +34,28 @@
         active-text-color="#ffffff"
         class="menu"
       >
-        <el-sub-menu
-          v-for="group in menus"
-          :key="group.path"
-          :index="group.path"
-        >
-          <template #title>
-            <el-icon><component :is="group.icon" /></el-icon>
-            <span>{{ group.title }}</span>
-          </template>
-          <el-menu-item
-            v-for="item in group.children"
-            :key="item.path"
-            :index="item.path"
-          >
-            <el-icon><component :is="item.icon" /></el-icon>
-            <template #title>{{ item.title }}</template>
+        <template v-for="group in menus" :key="group.path">
+          <!-- meta.flat 的分组是「一级入口」：只有一个页面、点开一层反而啰嗦，
+               直接渲染成顶层菜单项（目前仅仪表盘使用，见 dashboard-landing）。 -->
+          <el-menu-item v-if="group.flat && group.children.length === 1" :index="group.children[0].path">
+            <el-icon><component :is="group.children[0].icon" /></el-icon>
+            <template #title>{{ group.children[0].title }}</template>
           </el-menu-item>
-        </el-sub-menu>
+          <el-sub-menu v-else :index="group.path">
+            <template #title>
+              <el-icon><component :is="group.icon" /></el-icon>
+              <span>{{ group.title }}</span>
+            </template>
+            <el-menu-item
+              v-for="item in group.children"
+              :key="item.path"
+              :index="item.path"
+            >
+              <el-icon><component :is="item.icon" /></el-icon>
+              <template #title>{{ item.title }}</template>
+            </el-menu-item>
+          </el-sub-menu>
+        </template>
       </el-menu>
       <!-- 零可见菜单时的空态兜底，避免侧边栏一片空白（见 design D9） -->
       <el-empty
@@ -174,6 +178,7 @@ const menus = computed(() => {
       path: '/' + (group.path || '').replace(/^\//, ''),
       title: group.meta && group.meta.title,
       icon: group.meta && group.meta.icon,
+      flat: !!(group.meta && group.meta.flat),
       children: leaves,
     })
   }

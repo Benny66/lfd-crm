@@ -33,6 +33,16 @@ func SetupRouter(r *gin.Engine) {
 	// 未开启时直接 Next，零额外查询。放在 OperationLogger 之后，被拒的请求同样留痕。
 	protected.Use(middleware.DemoGuard())
 
+	// 仪表盘概览（openspec/changes/dashboard-landing）
+	// 入口处第一屏：今日三指标 + 近 7 日趋势，权限独立于报表（前台没有 reports:view）。
+	dashboardGroup := protected.Group("/dashboard")
+	{
+		dashboardGroup.GET("/overview",
+			middleware.PermissionRequired("dashboard:view"),
+			middleware.DataScope("orders"),
+			controllers.GetDashboardOverview)
+	}
+
 	// 用户相关（当前用户自身信息，无需权限码，JWT 即可）
 	protected.GET("/auth/info", controllers.GetUserInfo)
 	protected.PUT("/auth/password", controllers.ChangePassword)

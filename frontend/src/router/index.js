@@ -16,6 +16,23 @@ const routes = [
     // （统计报表优先 → 菜单顺序首个有权限的可见叶子 → 403），见
     // openspec/changes/fix-default-landing-and-menu-order。
     children: [
+      // 仪表盘：登录后默认落点，恒排菜单首位（openspec/changes/dashboard-landing）。
+      // 分组带 redirect 以满足 menu-grouping 的可达性约束；叶子 path 用绝对路径，
+      // 与其它分组一致的寻址约定。
+      {
+        path: 'dashboard',
+        // flat：单页分组在侧边栏直接渲染成一级菜单项（见 Layout.vue 的 menus 渲染）
+        meta: { title: '概览', icon: 'Odometer', flat: true },
+        redirect: '/dashboard',
+        children: [
+          {
+            path: '/dashboard',
+            name: 'Dashboard',
+            component: () => import('@/views/dashboard/index.vue'),
+            meta: { title: '仪表盘', icon: 'Odometer', permission: 'dashboard:view' },
+          },
+        ],
+      },
       // 理发店业务：按功能域分为五个分组（openspec/changes/barber-menu-regroup）
       // 分组容器只承担菜单归类，叶子的 path 写成绝对路径，保证 /barber/xxx 寻址与权限码零变更。
       // 新增理发店页面时按功能域归入下面某个分组，不得再建「理发店」大分组（护栏限制单组 ≤6 叶子）。
@@ -216,14 +233,18 @@ const router = createRouter({
   routes,
 })
 
-// 落地页解析：统计报表优先；无报表权限时按菜单顺序取第一个有权限的可见叶子。
+// 落地页解析：仪表盘优先；无仪表盘权限时按菜单顺序取第一个有权限的可见叶子。
 //
 // 候选来自路由表本身（children 顺序即菜单顺序），MUST NOT 另建「首页候选」清单——
-// 新增模块后回退顺序自动跟随菜单。见
-// openspec/changes/fix-default-landing-and-menu-order。
+// 新增模块后回退顺序自动跟随菜单。
+//
+// 这里刻意不给 reports:view 留特判：仪表盘分组排在首位，有报表权限的账号必然
+// 也有 dashboard:view（报表是仪表盘之外的深度分析），特判永远不会命中；
+// 留着反而破坏「菜单顺序第一个」这条唯一规则。见
+// openspec/changes/dashboard-landing。
 function resolveLandingPath() {
   const appStore = useAppStore()
-  if (appStore.hasPermission('reports:view')) return '/barber/report'
+  if (appStore.hasPermission('dashboard:view')) return '/dashboard'
 
   const root = router.options.routes.find((r) => r.path === '/')
   for (const group of (root && root.children) || []) {

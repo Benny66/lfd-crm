@@ -233,6 +233,11 @@ export const deleteBarberHaircutPhoto = (id, photoId) =>
 export const setBarberHaircutCover = (id, photoId) =>
   request.post(`/haircut_records/${id}/cover`, { photo_id: photoId })
 
+// ==================== 仪表盘（openspec/changes/dashboard-landing） ====================
+// 登录后首屏：今日三指标 + 近 7 日趋势。独立于报表接口——
+// 报表要 reports:view，前台没有；且报表无逐日序列，拼 7 次请求不划算。
+export const getDashboardOverview = () => request.get('/dashboard/overview')
+
 // ==================== 统计报表（PRD 3.8，五张表） ====================
 export const getBarberCustomerReport = (params) => request.get('/reports/customers', { params })
 export const getBarberStoreReport = (params) => request.get('/reports/store', { params })

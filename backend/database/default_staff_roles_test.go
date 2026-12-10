@@ -87,8 +87,12 @@ func TestDefaultStaffRoles(t *testing.T) {
 	stylist := mustRole(t, db, "stylist")
 
 	managerPerms := rolePermissions(t, db, manager.ID)
-	if len(managerPerms) != 39 {
-		t.Errorf("manager 权限数 = %d，期望 39", len(managerPerms))
+	// 40 = 39 + dashboard:view（openspec/changes/dashboard-landing）
+	if len(managerPerms) != 40 {
+		t.Errorf("manager 权限数 = %d，期望 40", len(managerPerms))
+	}
+	if !contains(managerPerms, "dashboard:view") {
+		t.Errorf("manager 应含 dashboard:view: %v", managerPerms)
 	}
 	if contains(managerPerms, "users:view") || contains(managerPerms, "roles:edit") {
 		t.Errorf("manager 不应含系统管理权限: %v", managerPerms)
@@ -98,8 +102,12 @@ func TestDefaultStaffRoles(t *testing.T) {
 	}
 
 	receptionistPerms := rolePermissions(t, db, receptionist.ID)
-	if len(receptionistPerms) != 20 {
-		t.Errorf("receptionist 权限数 = %d，期望 20", len(receptionistPerms))
+	// 21 = 20 + dashboard:view
+	if len(receptionistPerms) != 21 {
+		t.Errorf("receptionist 权限数 = %d，期望 21", len(receptionistPerms))
+	}
+	if !contains(receptionistPerms, "dashboard:view") {
+		t.Errorf("receptionist 应含 dashboard:view: %v", receptionistPerms)
 	}
 	for _, forbidden := range []string{"orders:refund", "recharges:adjust", "recharges:refund", "reports:view", "staff:view", "import_batches:view"} {
 		if contains(receptionistPerms, forbidden) {
@@ -173,8 +181,9 @@ func TestDefaultStaffRolesIdempotent(t *testing.T) {
 		t.Fatalf("二次初始化后计数 = %d/%d/%d，期望 3/3/3", r, u, s)
 	}
 	manager := mustRole(t, db, "manager")
-	if got := len(rolePermissions(t, db, manager.ID)); got != 39 {
-		t.Fatalf("二次初始化后 manager 权限数 = %d，期望 39", got)
+	// 40 含 dashboard:view；二次启动时该权限码已存在，补授逻辑必须跳过（否则会翻倍或回补被取消的授权）
+	if got := len(rolePermissions(t, db, manager.ID)); got != 40 {
+		t.Fatalf("二次初始化后 manager 权限数 = %d，期望 40", got)
 	}
 
 	// ② 改过密码后重启不还原

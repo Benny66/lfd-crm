@@ -11,6 +11,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 // 路由与页面文件的一一映射（新增流程页面时同步维护）
 const ROUTE_FILE = {
+  '/dashboard': 'src/views/dashboard/index.vue',
   '/barber/consume': 'src/views/barber/consume/index.vue',
   '/barber/order': 'src/views/barber/order/index.vue',
   '/barber/member': 'src/views/barber/member/index.vue',

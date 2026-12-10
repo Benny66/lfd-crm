@@ -44,6 +44,8 @@ var DefaultStaffRoles = []defaultRoleDef{
 		Description: "门店经营全流程，不含系统管理",
 		Sort:        10,
 		Permissions: []string{
+			// 仪表盘
+			"dashboard:view",
 			// 账户
 			"accounts:view", "accounts:create", "accounts:edit",
 			// 成员
@@ -80,6 +82,8 @@ var DefaultStaffRoles = []defaultRoleDef{
 		Description: "接待、开单收款、建档充值",
 		Sort:        20,
 		Permissions: []string{
+			// 仪表盘：前台每天开门第一眼看今日经营
+			"dashboard:view",
 			"accounts:view", "accounts:create", "accounts:edit",
 			"members:view", "members:create", "members:edit", "members:phone:view",
 			"orders:view", "orders:create", "orders:export",
@@ -245,4 +249,46 @@ func initDefaultStaffAccounts() {
 		ensureDefaultStaffProfile(user.ID, def)
 		log.Printf("已创建默认账号 %s / %s（角色 %s），请登录后修改密码", def.Username, def.Password, def.RoleCode)
 	}
+}
+
+// backfillDashboardPermission 老库升级补授仪表盘权限。
+//
+// existed 是「本进程启动前 dashboard:view 这个权限码存在几条」。0 表示本次启动
+// 才由 syncPermissions 建出来 → 视为功能上线，补给店长与前台；
+// 非 0 表示功能早已存在 → 用户可能已手工取消过，一律不动。
+// 发型师不授：只看自己的单，看不到全店经营，给一个空仪表盘比不给更糟。
+func backfillDashboardPermission(existed int64) {
+	if existed != 0 {
+		return
+	}
+	grantPermissionToRole("manager", "dashboard:view")
+	grantPermissionToRole("receptionist", "dashboard:view")
+}
+
+// grantPermissionToRole 给指定角色补一个权限码，幂等。
+//
+// 与 assignDefaultRolePermissions 的分工：那个只在角色「新建」时调用，用于灌全套默认权限；
+// 这个是给「已存在的角色」补单个新权限（老库升级用），角色或权限缺失时静默跳过——
+// 用户删过默认角色不算错误，不该让启动失败。
+func grantPermissionToRole(roleCode, permCode string) {
+	var role models.Role
+	if err := DB.Where("code = ?", roleCode).First(&role).Error; err != nil {
+		return
+	}
+	var perm models.Permission
+	if err := DB.Where("code = ?", permCode).First(&perm).Error; err != nil {
+		log.Printf("[权限补授] 权限码不存在 %s，跳过角色 %s", permCode, roleCode)
+		return
+	}
+	var count int64
+	DB.Model(&models.RolePermission{}).
+		Where("role_id = ? AND permission_id = ?", role.ID, perm.ID).Count(&count)
+	if count > 0 {
+		return
+	}
+	if err := DB.Create(&models.RolePermission{RoleID: role.ID, PermissionID: perm.ID}).Error; err != nil {
+		log.Printf("[权限补授] 角色 %s 授予 %s 失败: %v", roleCode, permCode, err)
+		return
+	}
+	log.Printf("[权限补授] 角色 %s 已获得 %s", roleCode, permCode)
 }

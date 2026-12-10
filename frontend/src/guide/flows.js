@@ -13,6 +13,16 @@ export const GUIDE_FLOWS = [
     permission: 'orders:view',
     auto: true,
     steps: [
+      // 首步落在仪表盘：新账号登录后本来就在这一页，引导不该把人从落点拽走。
+      // 没有 dashboard:view 的账号（如发型师）该步自动跳过，仍从开单开始。
+      {
+        route: '/dashboard',
+        target: 'dashboard-kpi',
+        title: '每天先看仪表盘',
+        desc: '今日单数、实收与待支付在这里一眼看完，下面是近 7 日走势。',
+        placement: 'bottom',
+        permission: 'dashboard:view',
+      },
       {
         route: '/barber/consume',
         target: 'consume-header',

@@ -286,7 +286,15 @@ func initBaseData() {
 		// Sort 不写死：syncPermissions 按表内最大值递增。
 		{Name: "查看员工", Code: "staff:view", Type: "api", Status: 1},
 		{Name: "编辑员工", Code: "staff:edit", Type: "api", Status: 1},
+		// 仪表盘（openspec/changes/dashboard-landing）
+		// 入口级权限：有它登录后落在 /dashboard，没有则落到菜单首个有权限的页面。
+		{Name: "查看仪表盘", Code: "dashboard:view", Type: "api", Status: 1},
 	}
+	// 仪表盘权限「仅补授一次」的判据：本进程启动前该权限码是否已存在。
+	// 老库升级时它不存在 → 本次创建后给店长/前台补授；之后店主手工取消不会被回补。
+	var dashboardPermExisted int64
+	DB.Model(&models.Permission{}).Where("code = ?", "dashboard:view").Count(&dashboardPermExisted)
+
 	syncPermissions(permissions)
 
 	// 创建默认字典类型（通用示例，非业务绑定）
@@ -335,6 +343,9 @@ func initBaseData() {
 	// MUST 放在 syncPermissions 之后：角色权限分配依赖 permissions 表已有记录。
 	// 幂等：角色按 code、账号按 username、员工按 user_id；已存在的记录一律不动。
 	initDefaultStaffAccounts()
+
+	// 老库升级：dashboard:view 是本次启动才建出来的，就把它补给默认角色。
+	backfillDashboardPermission(dashboardPermExisted)
 
 	initBarberBaseData()
 }
